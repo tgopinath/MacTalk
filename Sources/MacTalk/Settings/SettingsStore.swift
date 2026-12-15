@@ -59,6 +59,8 @@ final class SettingsStore {
             K.ringtoneEnabled: true, K.ringtoneName: "Submarine", K.ringtoneVolume: 0.8,
             K.preview: NotificationPreview.nameAndPhoto.rawValue, K.appearance: AppearanceMode.system.rawValue,
             K.outputVolume: 1.0, K.speedDialEnabled: true, K.speedDialModifier: SpeedDialModifier.control.rawValue,
+            K.talkKeyEnabled: true, K.headsetTalk: false, K.autoPlayVoice: true, K.autoTranscribe: false,
+            K.messageNotifications: true,
         ])
         showMenuBarIcon = defaults.bool(forKey: K.showMenuBarIcon)
         openAtStartup = defaults.bool(forKey: K.openAtStartup)
@@ -75,6 +77,11 @@ final class SettingsStore {
         outputVolume = defaults.double(forKey: K.outputVolume)
         speedDialEnabled = defaults.bool(forKey: K.speedDialEnabled)
         speedDialModifier = SpeedDialModifier(rawValue: defaults.string(forKey: K.speedDialModifier) ?? "") ?? .control
+        talkKeyEnabled = defaults.bool(forKey: K.talkKeyEnabled)
+        headsetTalk = defaults.bool(forKey: K.headsetTalk)
+        autoPlayVoice = defaults.bool(forKey: K.autoPlayVoice)
+        autoTranscribe = defaults.bool(forKey: K.autoTranscribe)
+        messageNotifications = defaults.bool(forKey: K.messageNotifications)
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
@@ -85,6 +92,8 @@ final class SettingsStore {
         static let preview = "notificationPreview", appearance = "appearance"
         static let inputDevice = "inputDeviceUID", outputDevice = "outputDeviceUID", outputVolume = "outputVolume"
         static let speedDialEnabled = "speedDialEnabled", speedDialModifier = "speedDialModifier"
+        static let talkKeyEnabled = "talkKeyEnabled", headsetTalk = "headsetTalk", autoPlayVoice = "autoPlayVoice"
+        static let autoTranscribe = "autoTranscribe", messageNotifications = "messageNotifications"
         static func speedDialOrder(_ user: UserID) -> String { "speedDialOrder.\(user)" }
     }
 
@@ -106,6 +115,16 @@ final class SettingsStore {
     var outputVolume: Double { didSet { defaults.set(outputVolume, forKey: K.outputVolume) } }
     var speedDialEnabled: Bool { didSet { defaults.set(speedDialEnabled, forKey: K.speedDialEnabled) } }
     var speedDialModifier: SpeedDialModifier { didSet { defaults.set(speedDialModifier.rawValue, forKey: K.speedDialModifier) } }
+
+    /// Hold {modifier}0 anywhere to talk.
+    var talkKeyEnabled: Bool { didSet { defaults.set(talkKeyEnabled, forKey: K.talkKeyEnabled) } }
+    /// Headset / keyboard play-pause starts and sends a voice message (takes the key from music apps).
+    var headsetTalk: Bool { didSet { defaults.set(headsetTalk, forKey: K.headsetTalk) } }
+    /// Play incoming voice messages straight away when you're online and not in a call.
+    var autoPlayVoice: Bool { didSet { defaults.set(autoPlayVoice, forKey: K.autoPlayVoice) } }
+    /// Turn incoming voice messages into text on this Mac.
+    var autoTranscribe: Bool { didSet { defaults.set(autoTranscribe, forKey: K.autoTranscribe) } }
+    var messageNotifications: Bool { didSet { defaults.set(messageNotifications, forKey: K.messageNotifications) } }
 
     private(set) var launchAtLogin: Bool
     private(set) var launchAtLoginError: String?

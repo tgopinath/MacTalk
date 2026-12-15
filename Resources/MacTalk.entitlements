@@ -4,5 +4,7 @@
 <dict>
     <!-- Hardened runtime: allow microphone capture (required for notarized builds). -->
     <key>com.apple.security.device.audio-input</key><true/>
+    <!-- Hardened runtime: allow Share Location (asked only when the user clicks it). -->
+    <key>com.apple.security.personal-information.location</key><true/>
 </dict>
 </plist>

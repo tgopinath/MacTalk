@@ -29,8 +29,8 @@ final class RealtimeDatabase {
 
     // MARK: Reads
 
-    func getJSON(_ path: String) async throws -> Any? {
-        let data = try await send(method: "GET", path: path, body: nil)
+    func getJSON(_ path: String, query: [URLQueryItem] = []) async throws -> Any? {
+        let data = try await send(method: "GET", path: path, body: nil, query: query)
         return try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) as Any?
     }
 
@@ -63,10 +63,19 @@ final class RealtimeDatabase {
         return try JSONDecoder().decode(Key.self, from: data).name
     }
 
-    private func send(method: String, path: String, body: Any?, retried: Bool = false) async throws -> Data {
-        var request = URLRequest(url: try await url(path))
+    /// REST query parameters ordered by key, e.g. the newest 50 children: `orderByKey(limitToLast: 50)`.
+    static func orderByKey(limitToLast: Int? = nil, endAt: String? = nil, limitToFirst: Int? = nil) -> [URLQueryItem] {
+        var items = [URLQueryItem(name: "orderBy", value: "\"$key\"")]
+        if let limitToLast { items.append(URLQueryItem(name: "limitToLast", value: String(limitToLast))) }
+        if let limitToFirst { items.append(URLQueryItem(name: "limitToFirst", value: String(limitToFirst))) }
+        if let endAt { items.append(URLQueryItem(name: "endAt", value: "\"\(endAt)\"")) }
+        return items
+    }
+
+    private func send(method: String, path: String, body: Any?, query: [URLQueryItem] = [], retried: Bool = false) async throws -> Data {
+        var request = URLRequest(url: try await url(path, query: query))
+        request.timeoutInterval = body == nil ? 15 : 30 // voice and photo uploads can be a few hundred KB
         request.httpMethod = method
-        request.timeoutInterval = 15
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body, options: [.fragmentsAllowed])
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -76,7 +85,7 @@ final class RealtimeDatabase {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401, !retried {
             _ = try await auth.idToken(forceRefresh: true)
-            return try await send(method: method, path: path, body: body, retried: true)
+            return try await send(method: method, path: path, body: body, query: query, retried: true)
         }
         guard (200..<300).contains(status) else {
             let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String ?? "HTTP \(status)"

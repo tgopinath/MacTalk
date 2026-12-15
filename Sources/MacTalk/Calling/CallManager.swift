@@ -554,6 +554,23 @@ final class CallManager {
         changed()
     }
 
+    private var mutedBeforeHold: Bool?
+
+    /// Push-to-talk during a call: unmuted while the talk key is held, back as it was on release.
+    func holdToTalk(_ held: Bool) {
+        guard let rtc, var s = session else { return }
+        if held {
+            mutedBeforeHold = s.isMuted
+            s.isMuted = false
+        } else {
+            s.isMuted = mutedBeforeHold ?? s.isMuted
+            mutedBeforeHold = nil
+        }
+        rtc.isMuted = s.isMuted
+        session = s
+        changed()
+    }
+
     func setOutputVolume(_ value: Double) {
         settings.outputVolume = value
         rtc?.setOutputVolume(value)

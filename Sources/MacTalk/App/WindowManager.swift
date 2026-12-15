@@ -4,7 +4,7 @@ import SwiftUI
 /// Creates and reuses MacTalk's windows. Closing a window never quits the app.
 @MainActor
 final class WindowManager {
-    enum ID: String { case onboarding, addFriend, manageFriends, settings, incomingCall, activeCall }
+    enum ID: String { case onboarding, addFriend, manageFriends, settings, incomingCall, activeCall, messages, talkHUD }
 
     private var windows: [ID: NSWindow] = [:]
 
@@ -12,7 +12,7 @@ final class WindowManager {
 
     func close(_ id: ID) {
         guard let window = windows[id] else { return }
-        if id == .incomingCall || id == .activeCall {
+        if id == .incomingCall || id == .activeCall || id == .talkHUD {
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.18
                 window.animator().alphaValue = 0
@@ -46,6 +46,12 @@ final class WindowManager {
     func showSettings(model: AppModel, tab: SettingsView.Tab = .general) {
         show(.settings, title: "MacTalk Settings", size: NSSize(width: 560, height: 480)) {
             SettingsView(initialTab: tab).environment(model)
+        }
+    }
+
+    func showMessages(model: AppModel) {
+        show(.messages, title: "Messages", size: NSSize(width: 700, height: 540), resizable: true) {
+            MessagesView().environment(model)
         }
     }
 
@@ -90,6 +96,18 @@ final class WindowManager {
         panel.isMovableByWindowBackground = true
         windows[.activeCall] = panel
         present(panel, slideIn: false)
+    }
+
+    /// Small "Talking to …" strip at the bottom centre while hold-to-talk records or sends.
+    func showTalkHUD(model: AppModel) {
+        guard windows[.talkHUD] == nil else { return }
+        let size = NSSize(width: 280, height: 56)
+        let panel = makePanel(size: size) { TalkHUDView().environment(model) }
+        panel.ignoresMouseEvents = true
+        windows[.talkHUD] = panel
+        let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? .zero
+        panel.setFrameOrigin(NSPoint(x: visible.midX - size.width / 2, y: visible.minY + 40))
+        panel.orderFrontRegardless()
     }
 
     private func makePanel<Content: View>(size: NSSize, @ViewBuilder content: () -> Content) -> NSPanel {

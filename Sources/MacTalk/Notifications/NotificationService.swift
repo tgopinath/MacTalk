@@ -9,7 +9,7 @@ import Observation
 /// so calls still ring if notifications are denied.
 @MainActor @Observable
 final class NotificationService: NSObject {
-    enum Action { case accept(String), decline(String), callBack(String), acceptFriend(String), openApp }
+    enum Action { case accept(String), decline(String), callBack(String), acceptFriend(String), openThread(String), openApp }
 
     private(set) var authorization: UNAuthorizationStatus = .notDetermined
     var onAction: ((Action) -> Void)?
@@ -83,6 +83,24 @@ final class NotificationService: NSObject {
         post(id: "request-\(request.id)", content: content)
     }
 
+    func showMessage(threadID: String, messageID: String, title: String, body: String, preview: NotificationPreview) {
+        let content = UNMutableNotificationContent()
+        content.title = preview == .hidden ? "New message" : title
+        content.body = preview == .hidden ? "You have a new MacTalk message" : body
+        content.userInfo = ["thread_id": threadID]
+        content.threadIdentifier = threadID
+        post(id: "msg-\(messageID)", content: content)
+    }
+
+    func clearMessages(threadID: String) {
+        guard let center else { return }
+        Task { @MainActor in
+            let ids = await center.deliveredNotifications()
+                .filter { $0.request.content.threadIdentifier == threadID }.map(\.request.identifier)
+            center.removeDeliveredNotifications(withIdentifiers: ids)
+        }
+    }
+
     func showInfo(title: String, body: String) {
         let content = UNMutableNotificationContent()
         content.title = title
@@ -115,16 +133,18 @@ extension NotificationService: UNUserNotificationCenterDelegate {
         let callID = info["call_id"] as? String
         let peerID = info["peer_id"] as? String
         let requestID = info["request_id"] as? String
+        let threadID = info["thread_id"] as? String
         let actionID = response.actionIdentifier
         completionHandler()
         Task { @MainActor in
-            let action: Action = switch (actionID, callID, peerID, requestID) {
+            var action: Action = switch (actionID, callID, peerID, requestID) {
             case ("ACCEPT", let c?, _, _): .accept(c)
             case ("DECLINE", let c?, _, _), (UNNotificationDismissActionIdentifier, let c?, _, _): .decline(c)
             case ("CALL_BACK", _, let p?, _): .callBack(p)
             case ("ACCEPT_FRIEND", _, _, let r?): .acceptFriend(r)
             default: .openApp
             }
+            if let threadID, actionID == UNNotificationDefaultActionIdentifier { action = .openThread(threadID) }
             self.onAction?(action)
         }
     }

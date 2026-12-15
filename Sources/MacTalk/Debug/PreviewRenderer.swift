@@ -73,6 +73,32 @@ enum PreviewRenderer {
                appearance: NSAppearance(named: .aqua)!, to: dir.appendingPathComponent("manage-friends.png"))
         render(SettingsView(initialTab: .shortcuts).environment(model), size: CGSize(width: 560, height: 480),
                appearance: NSAppearance(named: .aqua)!, to: dir.appendingPathComponent("settings-speed-dial.png"))
+        render(SettingsView(initialTab: .talk).environment(model), size: CGSize(width: 560, height: 480),
+               appearance: NSAppearance(named: .aqua)!, to: dir.appendingPathComponent("settings-talk.png"))
+
+        // Messages: a channel and a conversation with text, a voice message and a location.
+        let alex = friends[0]
+        let thread = ChatThread.direct(me.id, alex.id)
+        let channel = Channel(id: "grp-preview", name: "Design team", owner: me.id,
+                              members: [me.id: me.name, alex.id: alex.name, friends[3].id: friends[3].name])
+        let t0 = Date().addingTimeInterval(-600)
+        let voice = ChatMessage(id: "m2", from: alex.id, fromName: alex.name, kind: .voice, duration: 9, at: t0.addingTimeInterval(60))
+        model.messages?.debugUserID = me.id
+        model.messages?.debugSet(channels: [channel], messages: [thread: [
+            ChatMessage(id: "m1", from: me.id, fromName: me.name, kind: .text, text: "Are you free for a quick call?", at: t0),
+            voice,
+            ChatMessage(id: "m3", from: alex.id, fromName: alex.name, kind: .location, lat: 51.5007, lon: -0.1246, at: t0.addingTimeInterval(90)),
+            ChatMessage(id: "m4", from: me.id, fromName: me.name, kind: .text, text: "On my way 👍", at: t0.addingTimeInterval(120)),
+        ]], unread: [channel.id: UnreadEntry(from: alex.id, msg: "m9", kind: .voice, preview: "Voice message (00:04)")])
+        model.messages?.debugSet(transcript: "In a meeting until three. I'll call you after, or meet me here.", for: voice.id)
+        model.messages?.talkTarget = thread
+        model.friends?.debugSet(friends: friends, requests: [])
+        let conversation = MessagesService.Thread(id: thread, title: alex.name, avatarURL: alex.avatarURL, peerID: alex.id)
+        render(ConversationView(thread: conversation).environment(model).frame(height: 520), size: CGSize(width: 480, height: 520),
+               appearance: NSAppearance(named: .aqua)!, to: dir.appendingPathComponent("messages.png"), material: true)
+        model.friends?.debugSet(friends: friends, requests: [])
+        render(PopoverView().environment(model), size: CGSize(width: 330, height: 620), appearance: NSAppearance(named: .aqua)!,
+               to: dir.appendingPathComponent("popover-channels.png"), material: true)
         render(PopoverView().environment(AppModel(configuration: AppConfiguration(environment: .development, firebaseAPIKey: nil, databaseURL: nil, authPageURL: nil))),
                size: CGSize(width: 330, height: 260), appearance: NSAppearance(named: .aqua)!,
                to: dir.appendingPathComponent("config-needed.png"), material: true)

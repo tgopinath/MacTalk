@@ -15,7 +15,13 @@
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>MacTalk uses your microphone only during calls you start or accept, so your friends can hear you.</string>
+    <string>MacTalk uses your microphone only during calls you start or accept, and while you hold to talk, so your friends can hear you.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>MacTalk turns voice messages into text on this Mac when you ask it to.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>MacTalk shares your location only when you click Share Location in a conversation.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>MacTalk shares your location only when you click Share Location in a conversation.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>

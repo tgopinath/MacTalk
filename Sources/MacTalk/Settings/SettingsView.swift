@@ -5,7 +5,7 @@ import UserNotifications
 struct SettingsView: View {
     enum Tab: String, CaseIterable, Identifiable {
         case general = "General", notifications = "Notifications", audio = "Audio"
-        case shortcuts = "Speed Dial", privacy = "Privacy", appearance = "Appearance"
+        case shortcuts = "Speed Dial", talk = "Hold to Talk", privacy = "Privacy", appearance = "Appearance"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -13,6 +13,7 @@ struct SettingsView: View {
             case .notifications: "bell.badge"
             case .audio: "waveform"
             case .shortcuts: "keyboard"
+            case .talk: "mic"
             case .privacy: "hand.raised"
             case .appearance: "paintbrush"
             }
@@ -34,6 +35,7 @@ struct SettingsView: View {
                 case .notifications: NotificationSettings()
                 case .audio: AudioSettings()
                 case .shortcuts: SpeedDialSettings()
+                case .talk: TalkSettings()
                 case .privacy: PrivacySettings()
                 case .appearance: AppearanceSettings()
                 }
@@ -113,6 +115,11 @@ private struct NotificationSettings: View {
                 Picker("Preview", selection: $settings.preview) {
                     ForEach(NotificationPreview.allCases) { Text($0.label).tag($0) }
                 }
+            }
+            Section("Messages") {
+                Toggle("Message notifications", isOn: $settings.messageNotifications)
+                Text("Not shown while you're on Do Not Disturb, or while the conversation is open.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Ringtone") {
                 Toggle("Play ringtone", isOn: $settings.ringtoneEnabled)
@@ -214,6 +221,7 @@ private struct SpeedDialSettings: View {
                     ForEach(SpeedDialModifier.allCases) { Text("\($0.symbol)1 … \($0.symbol)9").tag($0) }
                 }
                 .onChange(of: settings.speedDialModifier) { _, _ in model.applyHotkeys() }
+                .help("Also sets the hold-to-talk key (\(settings.speedDialModifier.symbol)0)")
                 .disabled(!settings.speedDialEnabled)
                 if !model.hotkeyConflicts.isEmpty {
                     Text("Another app already uses \(model.hotkeyConflicts.map { "\(settings.speedDialModifier.symbol)\($0)" }.joined(separator: ", ")). Pick a different shortcut.")
@@ -239,6 +247,57 @@ private struct SpeedDialSettings: View {
                 Button("Reorder in Manage Friends…") { model.windows.showManageFriends(model: model) }
             }
         }
+    }
+}
+
+private struct TalkSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var speech = Transcriber.availability
+
+    var body: some View {
+        @Bindable var settings = model.settings
+        Form {
+            Section {
+                Toggle("Hold \(model.talkKeyLabel) to talk", isOn: $settings.talkKeyEnabled)
+                    .onChange(of: settings.talkKeyEnabled) { _, _ in model.applyHotkeys() }
+                if model.talkKeyConflict {
+                    Text("Another app already uses \(model.talkKeyLabel). Pick a different modifier in Speed Dial.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                LabeledContent("Talks to", value: model.messages?.talkTarget.flatMap { model.messages?.thread($0)?.title }
+                               ?? "Nobody yet. Open a conversation in Messages.")
+            } footer: {
+                Text("Hold the key anywhere, talk, then let go to send a voice message to the friend or channel you opened last. In a call, holding it unmutes you until you let go.")
+            }
+            Section {
+                Toggle("Headset play/pause button talks", isOn: $settings.headsetTalk)
+                    .onChange(of: settings.headsetTalk) { _, _ in model.applyHeadsetTalk() }
+            } footer: {
+                Text("Press once to start talking and again to send. It also answers a ringing call and mutes or unmutes during a call. While this is on, music apps don't get the play/pause key.")
+            }
+            Section("Incoming voice messages") {
+                Toggle("Play as they arrive", isOn: $settings.autoPlayVoice)
+                Text("Only while you're Online and not in a call.").font(.caption).foregroundStyle(.secondary)
+                Toggle("Turn into text on this Mac", isOn: $settings.autoTranscribe)
+                    .onChange(of: settings.autoTranscribe) { _, on in
+                        if on { Task { _ = await Transcriber.requestAccess(); speech = Transcriber.availability } }
+                    }
+                switch speech {
+                case .denied:
+                    Banner(kind: .warning, text: "Speech Recognition is off for MacTalk.", actionTitle: "Open Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                case .unsupported:
+                    Text("Voice-to-text isn't available for your language on this Mac.").font(.caption).foregroundStyle(.orange)
+                default:
+                    Text("Uses Apple's on-device speech recognition. The audio isn't sent anywhere for this.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .onAppear { speech = Transcriber.availability }
     }
 }
 
@@ -297,8 +356,13 @@ private struct PrivacySettings: View {
             Section("Microphone") {
                 LabeledContent("Access", value: micLabel)
                 Button("Manage in System Settings…") { MicrophonePermission.openSystemSettings() }
-                Text("MacTalk only uses the microphone after you start or accept a call. It's never on while a call is ringing.")
+                Text("MacTalk only uses the microphone after you start or accept a call, or while you hold to talk. It's never on while a call is ringing.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Messages") {
+                LabeledContent("Who can read them", value: "Only the people in the conversation")
+                LabeledContent("Kept for", value: "30 days, then removed by the sender's app")
+                LabeledContent("Voice-to-text", value: "On this Mac only")
             }
         }
     }
