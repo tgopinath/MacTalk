@@ -92,6 +92,18 @@ final class NotificationService: NSObject {
         post(id: "msg-\(messageID)", content: content)
     }
 
+    /// An SOS from a friend: always full text (it's an emergency), time-sensitive where macOS allows it.
+    func showSOS(threadID: String, messageID: String, from sender: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "SOS from \(sender)"
+        content.body = body + " Open MacTalk to see their location."
+        content.userInfo = ["thread_id": threadID]
+        content.threadIdentifier = threadID
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        post(id: "sos-\(messageID)", content: content)
+    }
+
     func clearMessages(threadID: String) {
         guard let center else { return }
         Task { @MainActor in

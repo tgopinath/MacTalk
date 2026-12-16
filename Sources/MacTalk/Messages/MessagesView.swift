@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct MessagesView: View {
     @Environment(AppModel.self) private var model
     @State private var creatingChannel = false
+    @State private var browsing = false
 
     var body: some View {
         let messages = model.messages
@@ -16,6 +17,8 @@ struct MessagesView: View {
                 Section {
                     ForEach(threads.filter(\.isChannel)) { ThreadRow(thread: $0).tag($0.id) }
                     Button { creatingChannel = true } label: { Label("New Channel…", systemImage: "plus") }
+                        .buttonStyle(.borderless).foregroundStyle(.secondary)
+                    Button { browsing = true } label: { Label("Find Public Channels…", systemImage: "magnifyingglass") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
                 } header: { Text("Channels") }
                 Section("Friends") {
@@ -33,6 +36,7 @@ struct MessagesView: View {
         }
         .frame(minWidth: 620, minHeight: 440)
         .sheet(isPresented: $creatingChannel) { NewChannelSheet() }
+        .sheet(isPresented: $browsing) { ChannelDirectorySheet() }
         .onDisappear { messages?.player.stop() }
     }
 }
@@ -158,7 +162,9 @@ struct ConversationView: View {
     private var subtitle: String {
         if let channel = model.messages?.channel(thread.id) {
             let names = channel.members.filter { $0.key != model.auth?.userID }.map(\.value).sorted()
-            return "\(channel.members.count) people · you, \(names.joined(separator: ", "))"
+            let prefix = channel.open ? "Public · " : ""
+            if channel.open, let topic = channel.topic { return "\(prefix)\(channel.members.count) people · \(topic)" }
+            return "\(prefix)\(channel.members.count) people · you, \(names.joined(separator: ", "))"
         }
         if let peerID = thread.peerID, let friend = model.friends?.friend(id: peerID) {
             let presence = friend.effectivePresence()
@@ -171,6 +177,8 @@ struct ConversationView: View {
         HStack(spacing: 8) {
             Button { pickPhoto() } label: { Image(systemName: "photo") }
                 .buttonStyle(.borderless).help("Send a photo")
+            Button { pickVideo() } label: { Image(systemName: "video") }
+                .buttonStyle(.borderless).help("Send a short video (up to 15 seconds)")
             Button { shareLocation() } label: { Image(systemName: "location") }
                 .buttonStyle(.borderless).help("Share your location as an Apple Maps link")
             TextField("Message", text: $draft, axis: .vertical)
@@ -200,6 +208,15 @@ struct ConversationView: View {
         panel.message = "Choose a photo to send to \(thread.title)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         run { try await model.messages?.sendPhoto(file: url, to: thread.id) }
+    }
+
+    private func pickVideo() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.movie]
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a video to send to \(thread.title). Clips longer than 15 seconds are cut."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        run { try await model.messages?.sendVideo(file: url, to: thread.id) }
     }
 
     private func shareLocation() {
@@ -277,6 +294,17 @@ private struct MessageBubble: View {
             VoiceContent(message: message, threadID: threadID)
         case .photo:
             PhotoContent(message: message, threadID: threadID)
+        case .video:
+            VideoContent(message: message, threadID: threadID)
+        case .sos:
+            VStack(alignment: .leading, spacing: 4) {
+                Label(mine ? "You sent an SOS" : "SOS from \(message.fromName ?? "a friend")", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline).foregroundStyle(.red)
+                if let text = message.text { Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
+                if let url = message.mapsURL {
+                    Link(destination: url) { Label("Open location in Maps", systemImage: "mappin.and.ellipse") }
+                }
+            }
         case .location:
             if let url = message.mapsURL {
                 Link(destination: url) {
@@ -425,6 +453,8 @@ private struct NewChannelSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    @State private var topic = ""
+    @State private var isPublic = false
     @State private var picked: Set<UserID> = []
     @State private var error: String?
     @State private var busy = false
@@ -432,16 +462,26 @@ private struct NewChannelSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("New Channel").font(.headline)
-            Text("A channel is a group walkie-talkie. Hold the mic button to talk to everyone in it. Only you can add people, and only your friends.")
+            Text(isPublic
+                 ? "A public channel is listed in Find Public Channels. Anyone signed in to MacTalk can join and talk. You can remove people, and they can't join again."
+                 : "A channel is a group walkie-talkie. Hold the mic button to talk to everyone in it. Only you can add people, and only your friends.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             TextField("Channel name", text: $name).textFieldStyle(.roundedBorder)
+            Picker("Who can join", selection: $isPublic) {
+                Text("Friends I add").tag(false)
+                Text("Anyone (public)").tag(true)
+            }
+            .pickerStyle(.segmented)
+            if isPublic {
+                TextField("What it's about (optional)", text: $topic).textFieldStyle(.roundedBorder)
+            }
             FriendPicker(friends: model.orderedFriends, picked: $picked)
             if let error { Text(error).font(.caption).foregroundStyle(.red) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Create") { create() }.keyboardShortcut(.defaultAction)
-                    .disabled(busy || Channel.validName(name) == nil || picked.isEmpty)
+                    .disabled(busy || Channel.validName(name) == nil || (!isPublic && picked.isEmpty))
             }
         }
         .padding(20)
@@ -454,11 +494,75 @@ private struct NewChannelSheet: View {
         Task {
             defer { busy = false }
             do {
-                if let id = try await model.messages?.createChannel(name: name, with: members) {
+                if let id = try await model.messages?.createChannel(name: name, with: members, isPublic: isPublic, topic: topic) {
                     model.messages?.selected = id
                 }
                 dismiss()
             } catch {
+                self.error = (error as? MacTalkError)?.errorDescription ?? Backend.map(error).errorDescription
+            }
+        }
+    }
+}
+
+/// Public channels anyone can join.
+private struct ChannelDirectorySheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var search = ""
+    @State private var joining: ThreadID?
+    @State private var error: String?
+    @State private var loaded = false
+
+    var body: some View {
+        let messages = model.messages
+        let list = (messages?.directory ?? []).filter { $0.matches(search) }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Public Channels").font(.headline)
+            TextField("Search by name or topic", text: $search).textFieldStyle(.roundedBorder)
+            if let e = error ?? messages?.directoryError { Text(e).font(.caption).foregroundStyle(.red) }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if !loaded { ProgressView().frame(maxWidth: .infinity).padding() }
+                    else if list.isEmpty {
+                        Text(search.isEmpty ? "No public channels yet. Make one with New Channel › Anyone (public)." : "No channels match.")
+                            .font(.callout).foregroundStyle(.secondary).padding(.vertical, 20)
+                    }
+                    ForEach(list) { listing in
+                        HStack(spacing: 10) {
+                            Image(systemName: "number").foregroundStyle(.secondary)
+                                .frame(width: 26, height: 26).background(Circle().fill(Color.primary.opacity(0.07)))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(listing.name).font(.body.weight(.medium)).lineLimit(1)
+                                Text([listing.topic, "\(listing.count ?? 1) people", listing.ownerName.map { "by \($0)" }]
+                                        .compactMap { $0 }.joined(separator: " · "))
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            Spacer()
+                            if messages?.isMember(of: listing.id) == true {
+                                Button("Open") { messages?.selected = listing.id; dismiss() }
+                            } else {
+                                Button(joining == listing.id ? "Joining…" : "Join") { join(listing) }
+                                    .disabled(joining != nil || (listing.count ?? 0) >= Channel.maxPublicMembers)
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(height: 300)
+            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(20)
+        .frame(width: 440)
+        .task { await messages?.loadDirectory(); loaded = true }
+    }
+
+    private func join(_ listing: ChannelListing) {
+        joining = listing.id
+        error = nil
+        Task {
+            defer { joining = nil }
+            do { try await model.messages?.join(listing); dismiss() } catch {
                 self.error = (error as? MacTalkError)?.errorDescription ?? Backend.map(error).errorDescription
             }
         }

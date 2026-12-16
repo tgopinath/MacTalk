@@ -67,7 +67,7 @@
               ".validate": "newData.hasChildren(['from', 'msg', 'kind', 'at'])",
               "from": { ".validate": "newData.isString()" },
               "msg": { ".validate": "newData.isString() && newData.val().length <= 40" },
-              "kind": { ".validate": "newData.val() === 'text' || newData.val() === 'voice' || newData.val() === 'photo' || newData.val() === 'location'" },
+              "kind": { ".validate": "newData.val() === 'text' || newData.val() === 'voice' || newData.val() === 'photo' || newData.val() === 'location' || newData.val() === 'video' || newData.val() === 'sos'" },
               "preview": { ".validate": "newData.isString() && newData.val().length <= 80" },
               "at": { ".validate": "newData.val() === now" },
               "$other": { ".validate": false }
@@ -122,12 +122,35 @@
           "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40" },
           "owner": { ".validate": "!data.exists() || newData.val() === data.val()" },
           "createdAt": { ".validate": "(!data.exists() && newData.val() === now) || newData.val() === data.val()" },
+          "public": { ".validate": "newData.isBoolean()" },
+          "topic": { ".validate": "newData.isString() && newData.val().length <= 120" },
+          "banned": {
+            "$bannedUid": { ".validate": "newData.val() === true && $bannedUid !== newData.parent().parent().child('owner').val()" }
+          },
           "members": {
             "$member": {
-              ".write": "auth != null && auth.uid === $member && !newData.exists()",
+              ".write": "auth != null && auth.uid === $member && (!newData.exists() || (!data.exists() && root.child('mactalk/channels/' + $channelId + '/public').val() === true && !root.child('mactalk/channels/' + $channelId + '/banned/' + auth.uid).exists()))",
               ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40 && (data.exists() || $member === auth.uid || (root.child('mactalk/u/' + auth.uid + '/friends/' + $member).exists() && !root.child('mactalk/u/' + $member + '/blocks/' + auth.uid).exists()))"
             }
           },
+          "$other": { ".validate": false }
+        }
+      },
+
+      "directory": {
+        ".read": "auth != null",
+        "$channelId": {
+          ".write": "auth != null && (root.child('mactalk/channels/' + $channelId + '/owner').val() === auth.uid || (!root.child('mactalk/channels/' + $channelId).exists() && newData.parent().parent().child('channels/' + $channelId + '/owner').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['name', 'owner']) && newData.parent().parent().child('channels/' + $channelId + '/public').val() === true",
+          "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40 && newData.val() === newData.parent().parent().parent().child('channels/' + $channelId + '/name').val()" },
+          "owner": { ".validate": "newData.val() === newData.parent().parent().parent().child('channels/' + $channelId + '/owner').val()" },
+          "ownerName": { ".validate": "newData.isString() && newData.val().length <= 40" },
+          "topic": { ".validate": "newData.isString() && newData.val().length <= 120" },
+          "count": {
+            ".write": "auth != null && (root.child('mactalk/channels/' + $channelId + '/members/' + auth.uid).exists() || newData.parent().parent().parent().child('channels/' + $channelId + '/members/' + auth.uid).exists())",
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100"
+          },
+          "createdAt": { ".validate": "(!data.exists() && newData.val() === now) || newData.val() === data.val()" },
           "$other": { ".validate": false }
         }
       },
@@ -138,10 +161,10 @@
           ".write": "auth != null && !newData.exists() && $threadId.beginsWith('grp-') && root.child('mactalk/channels/' + $threadId + '/owner').val() === auth.uid",
           "$msgId": {
             ".write": "auth != null && ((!data.exists() && newData.child('from').val() === auth.uid && ((($threadId.beginsWith(auth.uid + '_') || $threadId.endsWith('_' + auth.uid)) && !$threadId.beginsWith('grp-') && root.child('mactalk/u/' + auth.uid + '/friends/' + $threadId.replace(auth.uid + '_', '').replace('_' + auth.uid, '')).exists() && root.child('mactalk/u/' + $threadId.replace(auth.uid + '_', '').replace('_' + auth.uid, '') + '/friends/' + auth.uid).exists() && !root.child('mactalk/u/' + $threadId.replace(auth.uid + '_', '').replace('_' + auth.uid, '') + '/blocks/' + auth.uid).exists()) || ($threadId.beginsWith('grp-') && root.child('mactalk/channels/' + $threadId + '/members/' + auth.uid).exists()))) || (data.exists() && !newData.exists() && data.child('from').val() === auth.uid))",
-            ".validate": "newData.hasChildren(['from', 'kind', 'at']) && $msgId.length <= 40",
+            ".validate": "newData.hasChildren(['from', 'kind', 'at']) && $msgId.length <= 40 && (newData.child('kind').val() !== 'sos' || (newData.hasChildren(['lat', 'lon']) && !$threadId.beginsWith('grp-')))",
             "from": { ".validate": "newData.isString()" },
             "fromName": { ".validate": "newData.isString() && newData.val().length <= 40" },
-            "kind": { ".validate": "newData.val() === 'text' || newData.val() === 'voice' || newData.val() === 'photo' || newData.val() === 'location'" },
+            "kind": { ".validate": "newData.val() === 'text' || newData.val() === 'voice' || newData.val() === 'photo' || newData.val() === 'location' || newData.val() === 'video' || newData.val() === 'sos'" },
             "text": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 2000" },
             "duration": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 120" },
             "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
@@ -159,7 +182,7 @@
           "$msgId": {
             ".write": "auth != null && ((!data.exists() && newData.parent().parent().parent().child('msgs/' + $threadId + '/' + $msgId + '/from').val() === auth.uid) || (data.exists() && !newData.exists() && root.child('mactalk/msgs/' + $threadId + '/' + $msgId + '/from').val() === auth.uid))",
             ".validate": "newData.hasChildren(['mime', 'data'])",
-            "mime": { ".validate": "newData.val() === 'audio/mp4' || newData.val() === 'image/jpeg'" },
+            "mime": { ".validate": "newData.val() === 'audio/mp4' || newData.val() === 'audio/webm' || newData.val() === 'image/jpeg' || newData.val() === 'video/mp4' || newData.val() === 'video/webm'" },
             "data": { ".validate": "newData.isString() && newData.val().length <= 700000" },
             "$other": { ".validate": false }
           }

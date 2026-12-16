@@ -1,0 +1,22 @@
+{
+  "name": "MacTalk",
+  "short_name": "MacTalk",
+  "description": "Walkie-talkie for your phone: hold to talk, messages, channels and SOS. Works with the MacTalk Mac app.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f5f6f8",
+  "theme_color": "#387afd",
+  "categories": ["social", "communication"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "SOS", "url": "./#sos", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Channels", "url": "./#channels", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

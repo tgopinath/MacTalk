@@ -1,0 +1,904 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#387afd">
+<meta name="description" content="MacTalk for your phone: hold to talk, messages, photos, short videos, channels and SOS.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MacTalk">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>MacTalk</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --text:#1d1d1f; --muted:#6e6e73; --line:#d2d2d7; --blue:#387afd; --red:#e5322d; --green:#28a745;
+          --mine:#dbe7ff; --theirs:#eceef1; --tab:58px; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141416; --card:#1f1f22; --text:#f5f5f7; --muted:#a1a1a6; --line:#3a3a3e; --blue:#5091ff;
+          --red:#ff453a; --green:#32d74b; --mine:#23395f; --theirs:#2a2a2e; } }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Roboto, sans-serif;
+         overscroll-behavior-y:contain; -webkit-user-select:none; user-select:none; }
+  input, textarea, .msg, .msg * { -webkit-user-select:text; user-select:text; }
+  header { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:6px; padding:calc(8px + env(safe-area-inset-top)) 10px 8px;
+           background:var(--card); border-bottom:1px solid var(--line); min-height:52px; }
+  header h1 { font-size:17px; margin:0; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center; }
+  header .side { min-width:72px; display:flex; } header .side.right { justify-content:flex-end; }
+  .link { background:none; border:0; color:var(--blue); font:inherit; padding:8px 6px; cursor:pointer; min-height:44px; }
+  main { max-width:680px; margin:0 auto; padding-bottom:calc(var(--tab) + env(safe-area-inset-bottom) + 12px); }
+  main.inthread { padding-bottom:0; }
+  .center { min-height:78vh; display:grid; place-items:center; text-align:center; padding:24px; }
+  .center p { color:var(--muted); max-width:340px; margin:8px auto 22px; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:46px; padding:0 18px; border-radius:12px; border:1px solid var(--line);
+         background:var(--card); color:var(--text); font:600 16px -apple-system, Roboto, sans-serif; cursor:pointer; }
+  .btn.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .btn.danger { background:var(--red); border-color:var(--red); color:#fff; }
+  .btn:disabled { opacity:.45; }
+  .list { list-style:none; margin:0; padding:0; }
+  .list li { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); background:var(--card); min-height:62px; }
+  .list li.tap { cursor:pointer; } .list li.tap:active { background:var(--theirs); }
+  .avatar { width:40px; height:40px; border-radius:50%; background:var(--theirs); display:grid; place-items:center; font-weight:600; color:var(--muted); flex:none; }
+  .name { font-weight:600; } .sub { color:var(--muted); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .grow { flex:1; min-width:0; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--blue); flex:none; }
+  .pill { font-size:12px; font-weight:600; color:var(--blue); border:1px solid var(--blue); border-radius:10px; padding:1px 7px; }
+  .section { padding:18px 16px 6px; font-size:13px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.03em; }
+  .note { color:var(--muted); font-size:14px; padding:10px 16px; }
+  .error { color:var(--red); }
+  .card { background:var(--card); border-top:1px solid var(--line); border-bottom:1px solid var(--line); padding:14px 16px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .field { width:100%; min-height:44px; border-radius:10px; border:1px solid var(--line); padding:10px 12px; font:16px -apple-system, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  label.check { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--card); border-bottom:1px solid var(--line); min-height:52px; }
+  label.check input { width:22px; height:22px; accent-color:var(--blue); }
+  /* Tab bar */
+  nav.tabs { position:fixed; left:0; right:0; bottom:0; z-index:5; display:flex; background:var(--card); border-top:1px solid var(--line);
+             padding-bottom:env(safe-area-inset-bottom); }
+  nav.tabs button { flex:1; height:var(--tab); border:0; background:none; color:var(--muted); font:600 11px -apple-system, Roboto, sans-serif;
+                    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; cursor:pointer; position:relative; }
+  nav.tabs button svg { width:24px; height:24px; }
+  nav.tabs button[aria-selected="true"] { color:var(--blue); }
+  nav.tabs button.sos[aria-selected="true"] { color:var(--red); }
+  nav.tabs .badge { position:absolute; top:6px; left:calc(50% + 6px); min-width:16px; height:16px; border-radius:8px; background:var(--red); color:#fff; font-size:10px; line-height:16px; padding:0 4px; }
+  /* Thread */
+  .thread { display:flex; flex-direction:column; gap:8px; padding:12px 12px 120px; }
+  .msg { max-width:82%; padding:8px 12px; border-radius:16px; background:var(--theirs); word-wrap:break-word; }
+  .msg.mine { align-self:flex-end; background:var(--mine); }
+  .msg.sos { background:var(--red); color:#fff; } .msg.sos a { color:#fff; font-weight:600; }
+  .msg .who { font-size:12px; font-weight:600; opacity:.7; }
+  .msg .time { font-size:11px; opacity:.6; margin-top:2px; }
+  .msg img, .msg video { display:block; max-width:100%; max-height:320px; border-radius:10px; background:#000; }
+  .msg a { color:var(--blue); }
+  .play { border:0; background:var(--blue); color:#fff; border-radius:20px; padding:8px 14px; font:600 15px -apple-system, Roboto, sans-serif; cursor:pointer; min-height:40px; }
+  .composer { position:fixed; left:0; right:0; bottom:0; z-index:4; background:var(--card); border-top:1px solid var(--line);
+              padding:8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  .composer .bar { display:flex; gap:6px; align-items:center; max-width:680px; margin:0 auto; }
+  .composer input[type=text] { flex:1; min-width:0; min-height:44px; border-radius:22px; border:1px solid var(--line); padding:0 16px; font:16px -apple-system, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  .icon { width:44px; height:44px; border-radius:22px; border:0; background:none; color:var(--blue); display:grid; place-items:center; cursor:pointer; flex:none; }
+  .icon svg { width:24px; height:24px; }
+  .send { min-width:64px; height:44px; border-radius:22px; border:0; background:var(--blue); color:#fff; font:600 16px -apple-system, Roboto, sans-serif; }
+  .ptt { width:56px; height:56px; border-radius:28px; border:0; background:var(--blue); color:#fff; display:grid; place-items:center; flex:none; touch-action:none; cursor:pointer;
+         transition:transform .12s, background .12s; }
+  .ptt svg { width:28px; height:28px; }
+  .ptt.on { background:var(--red); transform:scale(1.12); }
+  .talkbar { text-align:center; font-size:13px; color:var(--muted); padding-bottom:6px; min-height:20px; }
+  .talkbar.on { color:var(--red); font-weight:600; }
+  /* SOS */
+  .sosbtn { width:200px; height:200px; border-radius:50%; border:0; background:var(--red); color:#fff; font:800 40px -apple-system, Roboto, sans-serif; letter-spacing:.05em;
+            box-shadow:0 10px 30px rgba(229,50,45,.35); touch-action:none; position:relative; cursor:pointer; }
+  .sosbtn small { display:block; font:600 13px -apple-system, Roboto, sans-serif; letter-spacing:0; opacity:.9; }
+  .sosring { position:absolute; inset:-8px; border-radius:50%; background:conic-gradient(var(--red) var(--p, 0%), transparent 0); z-index:-1; opacity:.5; }
+  /* Sheets */
+  .sheet { position:fixed; inset:0; z-index:20; background:rgba(0,0,0,.4); display:flex; align-items:flex-end; justify-content:center; }
+  .sheet > div { background:var(--card); width:100%; max-width:680px; max-height:92vh; overflow:auto; border-radius:16px 16px 0 0;
+                 padding:16px 16px calc(16px + env(safe-area-inset-bottom)); }
+  .sheet h2 { margin:0 0 8px; font-size:19px; }
+  .sheet video { width:100%; max-height:50vh; background:#000; border-radius:12px; }
+  .toast { position:fixed; left:50%; bottom:calc(var(--tab) + 24px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:30; background:rgba(30,30,32,.94); color:#fff;
+           padding:10px 16px; border-radius:12px; font-size:15px; max-width:90vw; text-align:center; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .seg button { flex:1; min-height:40px; border:0; background:var(--card); color:var(--text); font:600 14px -apple-system, Roboto, sans-serif; }
+  .seg button[aria-pressed="true"] { background:var(--blue); color:#fff; }
+  kbd { font:600 13px ui-monospace, Menlo, monospace; border:1px solid var(--line); border-radius:6px; padding:2px 6px; background:var(--bg); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="side"><button class="link" id="back" hidden aria-label="Back">‹ Back</button></div>
+  <h1 id="title">MacTalk</h1>
+  <div class="side right"><button class="link" id="headerAction" hidden></button></div>
+</header>
+
+<main id="app">
+  <section class="center" id="signin">
+    <div>
+      <img src="icons/icon-192.png" alt="" width="96" height="96">
+      <h2>MacTalk on your phone</h2>
+      <p>Hold to talk to friends and channels, send messages, photos and short videos, and send an SOS with your location. Same account as the Mac app.</p>
+      <button class="btn primary" id="google" type="button">Continue with Google</button>
+      <p class="error" id="error" role="alert"></p>
+      <p id="installHint" hidden>Tip: add MacTalk to your Home Screen to use it like an app.</p>
+    </div>
+  </section>
+
+  <section id="chats" hidden>
+    <div class="section" id="channelsHead" hidden>Channels</div>
+    <ul class="list" id="channelList"></ul>
+    <div class="section">Friends</div>
+    <ul class="list" id="friendList"></ul>
+    <p class="note" id="noFriends" hidden>No friends yet. Add friends in the MacTalk app on your Mac, or join a public channel.</p>
+    <p class="note error" id="dbError" hidden></p>
+  </section>
+
+  <section id="channels" hidden>
+    <div class="card row">
+      <input class="field" id="dirSearch" type="search" placeholder="Search public channels" aria-label="Search public channels" style="flex:1">
+      <button class="btn primary" id="newChannel" type="button">New</button>
+    </div>
+    <div class="section">Public channels</div>
+    <ul class="list" id="dirList"></ul>
+    <p class="note" id="dirNote">Loading…</p>
+  </section>
+
+  <section id="sos" hidden>
+    <div class="center" style="min-height:auto;padding-top:28px">
+      <div>
+        <button class="sosbtn" id="sosButton" type="button" aria-label="Hold for 2 seconds to send SOS"><span class="sosring" id="sosRing"></span>SOS<small>Hold 2 seconds</small></button>
+        <p id="sosStatus">Sends your exact location and a note to the people you choose below.</p>
+      </div>
+    </div>
+    <div class="section">Send my SOS to</div>
+    <div id="sosContacts"></div>
+    <div class="section">Message</div>
+    <div class="card"><textarea class="field" id="sosNote" rows="2" maxlength="500" placeholder="I need help. This is my location."></textarea></div>
+    <p class="note">MacTalk isn't an emergency service and doesn't contact the police, ambulance or fire services. In an emergency, call your local emergency number.</p>
+  </section>
+
+  <section id="settings" hidden>
+    <div class="section">Talk button</div>
+    <div class="card">
+      <p style="margin:0 0 10px">Use a Bluetooth push-to-talk button, a selfie remote, a keyboard key or your headset's buttons. Pair it with your phone first.</p>
+      <div class="row"><span class="grow">Key: <kbd id="pttKeyLabel">None</kbd></span>
+        <button class="btn" id="learnKey" type="button">Learn</button><button class="btn" id="clearKey" type="button">Clear</button></div>
+      <div class="seg" style="margin-top:10px" role="group" aria-label="Button mode">
+        <button type="button" id="modeHold" aria-pressed="true">Hold to talk</button>
+        <button type="button" id="modeToggle" aria-pressed="false">Press to start / send</button>
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" id="mediaKeys"><span class="grow"><span class="name">Headset and media buttons talk</span>
+      <span class="sub" style="display:block;white-space:normal">Play/pause, next and previous start talking, then send. Works while MacTalk is open.</span></span></label>
+    <div class="section">Incoming</div>
+    <label class="check"><input type="checkbox" id="autoplay" checked><span class="grow"><span class="name">Play voice messages as they arrive</span>
+      <span class="sub" style="display:block;white-space:normal">While MacTalk is open on screen.</span></span></label>
+    <label class="check"><input type="checkbox" id="notify"><span class="grow"><span class="name">Notifications</span>
+      <span class="sub" style="display:block;white-space:normal">While MacTalk is open or in the background. Closed apps can't be woken without a push server.</span></span></label>
+    <div class="section">Account</div>
+    <div class="card row"><span class="grow sub" id="whoami"></span><button class="btn" id="signout" type="button">Sign Out</button></div>
+    <p class="note">Calls need the Mac app. Messages older than 30 days are removed by the Mac app.</p>
+  </section>
+
+  <section id="threadView" hidden>
+    <div class="thread" id="thread" aria-live="polite"></div>
+    <div class="composer">
+      <div class="talkbar" id="talkbar">Hold the mic to talk</div>
+      <form class="bar" id="composer">
+        <button class="icon" type="button" id="attach" aria-label="Photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="m21 17-5-5-8 7"/></svg></button>
+        <button class="icon" type="button" id="videoBtn" aria-label="Short video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3z"/></svg></button>
+        <button class="icon" type="button" id="locBtn" aria-label="Share location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.5"/></svg></button>
+        <input type="text" id="text" placeholder="Message" autocomplete="off" maxlength="2000" aria-label="Message" enterkeyhint="send">
+        <button class="send" type="submit" id="sendBtn" hidden>Send</button>
+        <button class="ptt" type="button" id="ptt" aria-label="Hold to talk"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-2.1a7 7 0 0 0 6-6.9z"/></svg></button>
+      </form>
+      <input type="file" id="photoInput" accept="image/*" hidden>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" id="tabs" hidden role="tablist">
+  <button role="tab" data-tab="chats" aria-selected="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Chats<span class="badge" id="unreadBadge" hidden></span></button>
+  <button role="tab" data-tab="channels"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg>Channels</button>
+  <button role="tab" data-tab="sos" class="sos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg>SOS</button>
+  <button role="tab" data-tab="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+</nav>
+
+<div class="sheet" id="channelSheet" hidden>
+  <div role="dialog" aria-modal="true" aria-labelledby="chTitle">
+    <h2 id="chTitle">New channel</h2>
+    <input class="field" id="chName" maxlength="40" placeholder="Channel name" aria-label="Channel name">
+    <div class="seg" style="margin:10px 0" role="group" aria-label="Who can join">
+      <button type="button" id="chPrivate" aria-pressed="true">Friends I add</button>
+      <button type="button" id="chPublic" aria-pressed="false">Anyone (public)</button>
+    </div>
+    <input class="field" id="chTopic" maxlength="120" placeholder="What it's about (optional)" aria-label="Topic" hidden>
+    <p class="note" style="padding:8px 0" id="chHelp">Only you can add people, and only your friends.</p>
+    <div id="chFriends"></div>
+    <p class="error" id="chError"></p>
+    <div class="row" style="justify-content:flex-end"><button class="btn" type="button" id="chCancel">Cancel</button><button class="btn primary" type="button" id="chCreate">Create</button></div>
+  </div>
+</div>
+
+<div class="sheet" id="videoSheet" hidden>
+  <div role="dialog" aria-modal="true" aria-labelledby="vTitle">
+    <h2 id="vTitle">Short video</h2>
+    <video id="vPreview" playsinline muted autoplay></video>
+    <p class="note" style="padding:8px 0" id="vStatus">Up to 12 seconds.</p>
+    <div class="row" style="justify-content:flex-end">
+      <button class="btn" type="button" id="vCancel">Cancel</button>
+      <button class="btn" type="button" id="vFlip">Flip</button>
+      <button class="btn danger" type="button" id="vRecord">Record</button>
+      <button class="btn primary" type="button" id="vSend" hidden>Send</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden role="status"></div>
+<audio id="keepAlive" loop playsinline hidden></audio>
+
+<script type="module">
+  import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js'
+  import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged }
+    from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js'
+  import { getDatabase, ref, get, onValue, query, orderByKey, limitToLast, update, remove, serverTimestamp }
+    from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js'
+
+  // Same public web config as the Mac app's sign-in page. database.rules.json decides who can read and write what.
+  const app = initializeApp({
+    apiKey: 'AIzaSyAAfa2HyBS5G2Jduael4xCK-Dx2QNncWms',
+    authDomain: 'gopinath-apps.firebaseapp.com',
+    projectId: 'gopinath-apps',
+    appId: '1:649205795156:web:4c862128a89af5e98ae0c1',
+    databaseURL: 'https://gopinath-apps-default-rtdb.asia-southeast1.firebasedatabase.app',
+  })
+  const auth = getAuth(app)
+  const db = getDatabase(app)
+  const $ = (id) => document.getElementById(id)
+  const R = (path) => ref(db, 'mactalk/' + path)
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null)); return e }
+
+  // Limits shared with database.rules.json and MacTalkCore (MediaLimits).
+  const MAX_BLOB_BYTES = Math.floor(700000 / 4) * 3
+  const MAX_VOICE = 60, MAX_VIDEO = 12, MAX_PUBLIC = 100, MAX_PRIVATE = 25, MAX_SOS = 10
+  const DEFAULT_SOS = 'I need help. This is my location.'
+
+  let me = null, myName = '', userNode = {}, names = {}, channels = {}, current = null, stopThread = null, stopUser = null
+  let seenUnread = null, directory = [], tab = 'chats'
+  const store = {
+    get: (k, d) => { try { const v = localStorage.getItem('mt.' + k); return v == null ? d : JSON.parse(v) } catch { return d } },
+    set: (k, v) => localStorage.setItem('mt.' + k, JSON.stringify(v)),
+  }
+
+  const directThread = (a, b) => (a < b ? `${a}_${b}` : `${b}_${a}`)
+  const isChannel = (t) => t.startsWith('grp-')
+  const peerOf = (t) => t.split('_').find((u) => u !== me)
+  const initials = (n) => (n || '?').split(/[\s@._-]+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('')
+  const fmt = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+  const rand = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')
+  const timeKey = () => Date.now().toString(36).padStart(9, '0')
+  const newID = () => 'm' + timeKey() + rand(8)
+  const newChannelID = () => 'grp-' + timeKey() + rand(8)
+  const titleOf = (t) => isChannel(t) ? (channels[t]?.name || userNode.channels?.[t]?.name || 'Channel') : (names[peerOf(t)] || 'Friend')
+
+  let toastTimer
+  function toast(text) { $('toast').textContent = text; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true }, 3200) }
+
+  // ---------- Sign-in ----------
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone
+  $('installHint').hidden = !!standalone
+  getRedirectResult(auth).catch(() => {})
+  $('google').onclick = async () => {
+    $('error').textContent = ''
+    const provider = new GoogleAuthProvider()
+    try { await signInWithPopup(auth, provider) } catch (e) {
+      if (['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/cancelled-popup-request'].includes(e.code)) {
+        try { await signInWithRedirect(auth, provider) } catch { $('error').textContent = 'Sign-in didn’t work. Try again.' }
+      } else if (e.code !== 'auth/popup-closed-by-user') $('error').textContent = 'Sign-in didn’t work. Try again.'
+    }
+  }
+  $('signout').onclick = () => signOut(auth)
+
+  onAuthStateChanged(auth, async (user) => {
+    stopUser?.(); stopThread?.(); stopThread = null
+    me = user?.uid ?? null
+    seenUnread = null
+    if (!user) { $('tabs').hidden = true; show('signin'); return }
+    $('whoami').textContent = user.email || ''
+    try { const u = (await get(R('users/' + me))).val(); myName = (u?.name || user.displayName || 'Me').slice(0, 40) } catch { myName = (user.displayName || 'Me').slice(0, 40) }
+    $('tabs').hidden = false
+    applyMediaKeys()
+    const hash = location.hash
+    selectTab(hash === '#sos' ? 'sos' : hash === '#channels' ? 'channels' : 'chats')
+    stopUser = onValue(R('u/' + me), async (snap) => {
+      userNode = snap.val() || {}
+      $('dbError').hidden = true
+      await loadNames()
+      renderChats(); renderSOSContacts(); handleUnread()
+      if (current && !$('threadView').hidden) $('title').textContent = titleOf(current)
+      const t = new URLSearchParams(location.hash.slice(1)).get('t')
+      if (t && !current) { history.replaceState(null, '', location.pathname); openThread(t) }
+    }, () => { $('dbError').hidden = false; $('dbError').textContent = 'MacTalk’s database refused this. Its rules may not be published yet.' })
+  })
+
+  async function loadNames() {
+    await Promise.all(Object.keys(userNode.friends || {}).filter((u) => !names[u]).map(async (uid) => {
+      try { const u = (await get(R('users/' + uid))).val() || {}; names[uid] = u.name || u.email || 'Friend' } catch { names[uid] = 'Friend' }
+    }))
+    await Promise.all(Object.keys(userNode.channels || {}).map(async (cid) => {
+      try { const c = (await get(R('channels/' + cid))).val(); if (c) channels[cid] = c } catch {}
+    }))
+    for (const cid of Object.keys(channels)) if (!userNode.channels?.[cid]) delete channels[cid]
+  }
+
+  // ---------- Navigation ----------
+  const VIEWS = ['signin', 'chats', 'channels', 'sos', 'settings', 'threadView']
+  function show(view, title = 'MacTalk') {
+    for (const v of VIEWS) $(v).hidden = v !== view
+    $('back').hidden = view !== 'threadView'
+    $('tabs').hidden = view === 'threadView' || view === 'signin'
+    $('app').classList.toggle('inthread', view === 'threadView')
+    $('title').textContent = title
+    $('headerAction').hidden = true
+    if (view !== 'threadView') { stopThread?.(); stopThread = null; current = null }
+  }
+  function selectTab(name) {
+    tab = name
+    for (const b of document.querySelectorAll('nav.tabs button')) b.setAttribute('aria-selected', b.dataset.tab === name)
+    show(name, { chats: 'MacTalk', channels: 'Channels', sos: 'SOS', settings: 'Settings' }[name])
+    if (name === 'channels') loadDirectory()
+    if (name === 'sos') renderSOSContacts()
+  }
+  for (const b of document.querySelectorAll('nav.tabs button')) b.onclick = () => selectTab(b.dataset.tab)
+  $('back').onclick = () => selectTab(tab)
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.open) openThread(e.data.open) })
+
+  // ---------- Chats ----------
+  function row(id, title, sub, extra) {
+    const unread = (userNode.unread || {})[id]
+    const li = el('li', { className: 'tap' }, el('div', { className: 'avatar', textContent: isChannel(id) ? '#' : initials(title) }),
+      el('div', { className: 'grow' }, el('div', { className: 'name', textContent: title }),
+        el('div', { className: 'sub', textContent: unread?.preview || sub })), extra)
+    if (unread) li.append(el('span', { className: 'dot', title: 'New' }))
+    li.onclick = () => openThread(id)
+    return li
+  }
+  function renderChats() {
+    const ch = Object.entries(userNode.channels || {})
+    $('channelsHead').hidden = ch.length === 0
+    $('channelList').replaceChildren(...ch.map(([id, c]) => {
+      const info = channels[id]
+      return row(id, c.name, `${Object.keys(info?.members || {}).length || ''} people${info?.topic ? ' · ' + info.topic : ''}`,
+        info?.public ? el('span', { className: 'pill', textContent: 'Public' }) : null)
+    }))
+    const friends = Object.keys(userNode.friends || {}).filter((u) => !(userNode.blocks || {})[u]).sort((a, b) => (names[a] || '').localeCompare(names[b] || ''))
+    $('noFriends').hidden = friends.length > 0
+    $('friendList').replaceChildren(...friends.map((uid) => row(directThread(me, uid), names[uid], 'Tap to talk or message')))
+    const count = Object.keys(userNode.unread || {}).length
+    $('unreadBadge').hidden = !count; $('unreadBadge').textContent = count
+  }
+
+  // Incoming: autoplay voice, SOS alerts, notifications.
+  async function handleUnread() {
+    const entries = userNode.unread || {}
+    const prev = seenUnread
+    seenUnread = Object.fromEntries(Object.entries(entries).map(([t, e]) => [t, e.msg]))
+    if (!prev) return
+    for (const [thread, entry] of Object.entries(entries)) {
+      if (prev[thread] === entry.msg || entry.from === me || (userNode.blocks || {})[entry.from]) continue
+      const title = titleOf(thread)
+      if (entry.kind === 'sos') {
+        navigator.vibrate?.([400, 200, 400, 200, 800])
+        notify(`SOS from ${title}`, (entry.preview || 'SOS') + ' Open to see their location.', thread, true)
+        if (document.visibilityState === 'visible') { toast(`SOS from ${title}`); openThread(thread) }
+        continue
+      }
+      if (entry.kind === 'voice' && store.get('autoplay', true) && document.visibilityState === 'visible' && !recorder.active) {
+        playQueue.push({ thread, id: entry.msg })
+        drainPlayQueue()
+      }
+      if (document.visibilityState !== 'visible' || current !== thread) notify(isChannel(thread) ? `New in ${title}` : title, entry.preview || 'New message', thread)
+      if (current === thread) remove(R(`u/${me}/unread/${thread}`)).catch(() => {})
+    }
+  }
+  async function notify(title, body, thread, urgent = false) {
+    if (!store.get('notify', false) || !('Notification' in window) || Notification.permission !== 'granted') return
+    if (!urgent && document.visibilityState === 'visible' && current === thread) return
+    const reg = await navigator.serviceWorker?.getRegistration()
+    const opts = { body, tag: urgent ? 'sos-' + thread : thread, data: { thread }, icon: 'icons/icon-192.png', requireInteraction: urgent, renotify: urgent }
+    if (reg) reg.showNotification(title, opts); else new Notification(title, opts)
+  }
+
+  const playQueue = []
+  let playing = false
+  async function drainPlayQueue() {
+    if (playing || !playQueue.length) return
+    playing = true
+    const { thread, id } = playQueue.shift()
+    try {
+      const url = await blobURL(thread, id)
+      const a = new Audio(url)
+      await new Promise((res) => { a.onended = res; a.onerror = res; a.play().catch(res) })
+    } catch {}
+    playing = false
+    drainPlayQueue()
+  }
+
+  // ---------- Thread ----------
+  function openThread(id) {
+    if (!id || (!isChannel(id) && !id.includes('_'))) return
+    current = id
+    store.set('talk.' + me, id)
+    show('threadView', titleOf(id))
+    current = id
+    if (isChannel(id)) {
+      $('headerAction').hidden = false
+      const owner = channels[id]?.owner === me
+      $('headerAction').textContent = owner ? 'Delete' : 'Leave'
+      $('headerAction').onclick = () => leaveChannel(id, owner)
+    }
+    $('thread').replaceChildren(el('p', { className: 'note', textContent: 'Loading…' }))
+    stopThread = onValue(query(R('msgs/' + id), orderByKey(), limitToLast(50)), (snap) => {
+      const list = []
+      snap.forEach((c) => { list.push({ id: c.key, ...c.val() }) })
+      renderThread(list.filter((m) => !(userNode.blocks || {})[m.from]))
+      if ((userNode.unread || {})[id]) remove(R(`u/${me}/unread/${id}`)).catch(() => {})
+    }, () => $('thread').replaceChildren(el('p', { className: 'note error', textContent: 'Couldn’t load this conversation.' })))
+    updateTalkbar()
+  }
+
+  const blobCache = new Map()
+  async function blobURL(thread, id) {
+    const key = thread + '/' + id
+    if (blobCache.has(key)) return blobCache.get(key)
+    const b = (await get(R(`blobs/${thread}/${id}`))).val()
+    if (!b?.data) throw new Error('missing')
+    const bytes = Uint8Array.from(atob(b.data), (c) => c.charCodeAt(0))
+    const url = URL.createObjectURL(new Blob([bytes], { type: b.mime }))
+    blobCache.set(key, url)
+    return url
+  }
+
+  const mapsLink = (lat, lon) => { const ll = `${(+lat).toFixed(6)},${(+lon).toFixed(6)}`; return `https://maps.apple.com/?ll=${ll}&q=${ll}` }
+
+  function renderThread(list) {
+    const box = $('thread')
+    const thread = current
+    if (!list.length) { box.replaceChildren(el('p', { className: 'note', textContent: isChannel(thread) ? 'No messages yet. Hold the mic to talk to everyone here.' : 'No messages yet. Say hello, or hold the mic to talk.' })); return }
+    box.replaceChildren(...list.map((m) => {
+      const mine = m.from === me
+      const node = el('div', { className: 'msg' + (mine ? ' mine' : '') + (m.kind === 'sos' ? ' sos' : '') })
+      if (isChannel(thread) && !mine) node.append(el('div', { className: 'who', textContent: m.fromName || 'Someone' }))
+      if (m.kind === 'text') node.append(el('div', { textContent: m.text }))
+      else if (m.kind === 'location') node.append(el('a', { href: mapsLink(m.lat, m.lon), target: '_blank', rel: 'noopener', textContent: '📍 Open location in Maps' }))
+      else if (m.kind === 'sos') {
+        node.append(el('div', { className: 'name', textContent: mine ? 'You sent an SOS' : `SOS from ${m.fromName || 'a friend'}` }),
+          el('div', { textContent: m.text || DEFAULT_SOS }),
+          el('a', { href: mapsLink(m.lat, m.lon), target: '_blank', rel: 'noopener', textContent: '📍 Open their location in Maps' }))
+      } else if (m.kind === 'voice') {
+        const label = `▶ Play ${fmt(m.duration || 0)}`
+        const btn = el('button', { className: 'play', type: 'button', textContent: label })
+        let audio = null
+        btn.onclick = async () => {
+          try {
+            if (!audio) { btn.textContent = 'Loading…'; audio = new Audio(await blobURL(thread, m.id)); audio.onended = () => { btn.textContent = label } }
+            if (audio.paused) { await audio.play(); btn.textContent = '■ Stop' } else { audio.pause(); audio.currentTime = 0; btn.textContent = label }
+          } catch { btn.textContent = 'Can’t play this here' }
+        }
+        node.append(btn)
+      } else if (m.kind === 'photo') {
+        const img = el('img', { alt: 'Photo', loading: 'lazy' })
+        blobURL(thread, m.id).then((u) => { img.src = u }).catch(() => img.replaceWith(el('span', { textContent: 'Photo unavailable' })))
+        node.append(img)
+      } else if (m.kind === 'video') {
+        const v = el('video', { controls: true, playsInline: true, preload: 'metadata' })
+        const btn = el('button', { className: 'play', type: 'button', textContent: `▶ Video ${fmt(m.duration || 0)}` })
+        btn.onclick = async () => {
+          btn.textContent = 'Loading…'
+          try { v.src = await blobURL(thread, m.id); btn.replaceWith(v); v.play().catch(() => {}) } catch { btn.textContent = 'Video unavailable' }
+        }
+        node.append(btn)
+      } else return el('span')
+      node.append(el('div', { className: 'time', textContent: new Date(m.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) }))
+      if (mine) node.oncontextmenu = (e) => { e.preventDefault(); if (confirm('Delete this message for everyone?')) update(R(''), { [`msgs/${thread}/${m.id}`]: null, [`blobs/${thread}/${m.id}`]: null }).catch(() => toast('Couldn’t delete.')) }
+      return node
+    }))
+    window.scrollTo(0, document.body.scrollHeight)
+  }
+
+  // ---------- Sending ----------
+  function recipientsOf(thread) {
+    if (isChannel(thread)) return Object.keys(channels[thread]?.members || {}).filter((u) => u !== me)
+    return [peerOf(thread)]
+  }
+  function preview(kind, fields) {
+    switch (kind) {
+      case 'text': return fields.text.slice(0, 80)
+      case 'voice': return `Voice message (${fmt(fields.duration)})`
+      case 'video': return `Video (${fmt(fields.duration)})`
+      case 'photo': return 'Photo'
+      case 'location': return 'Shared a location'
+      case 'sos': return ('SOS: ' + (fields.text || 'I need help')).slice(0, 80)
+    }
+  }
+  async function send(thread, kind, fields = {}, blob = null) {
+    if (isChannel(thread) && !channels[thread]) { const c = (await get(R('channels/' + thread))).val(); if (c) channels[thread] = c }
+    const id = newID()
+    const values = { [`msgs/${thread}/${id}`]: { from: me, kind, at: serverTimestamp(), ...(myName && { fromName: myName }), ...fields } }
+    if (blob) values[`blobs/${thread}/${id}`] = blob
+    for (const uid of recipientsOf(thread)) values[`u/${uid}/unread/${thread}`] = { from: me, msg: id, kind, preview: preview(kind, fields), at: serverTimestamp() }
+    await update(ref(db, 'mactalk'), values)
+  }
+  const sendError = (thread) => isChannel(thread) ? 'Couldn’t send. You may no longer be in this channel.' : 'Couldn’t send. You can only message friends who haven’t blocked you.'
+
+  async function toBase64(blob) {
+    return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = rej; r.readAsDataURL(blob) })
+  }
+  const baseMime = (t) => (t || '').split(';')[0].trim()
+
+  $('text').oninput = () => { const has = $('text').value.trim().length > 0; $('sendBtn').hidden = !has; $('ptt').hidden = has }
+  $('composer').onsubmit = async (e) => {
+    e.preventDefault()
+    const text = $('text').value.trim()
+    if (!text || !current) return
+    $('text').value = ''; $('text').oninput()
+    try { await send(current, 'text', { text: text.slice(0, 2000) }) } catch { $('text').value = text; $('text').oninput(); toast(sendError(current)) }
+  }
+
+  // Photo: shrunk to 1280 px JPEG that fits one blob.
+  $('attach').onclick = () => $('photoInput').click()
+  $('photoInput').onchange = async () => {
+    const file = $('photoInput').files[0]; $('photoInput').value = ''
+    if (!file || !current) return
+    const thread = current
+    try {
+      const bmp = await createImageBitmap(file)
+      let side = 1280, data = null
+      while (side >= 320 && !data) {
+        const s = Math.min(1, side / Math.max(bmp.width, bmp.height))
+        const c = el('canvas', { width: Math.round(bmp.width * s), height: Math.round(bmp.height * s) })
+        const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(bmp, 0, 0, c.width, c.height)
+        for (const q of [0.8, 0.65, 0.5]) {
+          const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', q))
+          if (b && b.size <= MAX_BLOB_BYTES) { data = b; break }
+        }
+        side *= 0.75
+      }
+      if (!data) throw new Error('big')
+      toast('Sending photo…')
+      await send(thread, 'photo', {}, { mime: 'image/jpeg', data: await toBase64(data) })
+    } catch { toast('Couldn’t send that photo.') }
+  }
+
+  $('locBtn').onclick = async () => {
+    const thread = current
+    try {
+      const pos = await locate(false)
+      await send(thread, 'location', { lat: pos.coords.latitude, lon: pos.coords.longitude })
+      toast('Location sent.')
+    } catch (e) { toast(e.message || 'Couldn’t send your location.') }
+  }
+  function locate(precise) {
+    return new Promise((res, rej) => {
+      if (!navigator.geolocation) return rej(new Error('This browser can’t share location.'))
+      navigator.geolocation.getCurrentPosition(res, (e) => rej(new Error(e.code === 1 ? 'Location is off for MacTalk. Allow it in your browser settings.' : 'Couldn’t find your location. Try again.')),
+        { enableHighAccuracy: precise, timeout: 20000, maximumAge: precise ? 0 : 60000 })
+    })
+  }
+
+  // ---------- Hold to talk ----------
+  const pickType = (list) => list.find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || ''
+  const recorder = {
+    active: false, rec: null, chunks: [], started: 0, thread: null, stream: null, timer: null, starting: null,
+    async start(thread) {
+      if (this.active) return
+      if (!thread) { toast('Open a friend or channel first. Talk buttons send to the last one you opened.'); return }
+      this.active = true; this.thread = thread; this.chunks = []
+      updateTalkbar()
+      this.starting = (async () => {
+        try {
+          this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+          if (!this.active) { this.stream.getTracks().forEach((t) => t.stop()); return }
+          const type = pickType(['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'])
+          this.rec = new MediaRecorder(this.stream, { ...(type && { mimeType: type }), audioBitsPerSecond: 32000 })
+          this.rec.ondataavailable = (e) => { if (e.data.size) this.chunks.push(e.data) }
+          this.rec.start()
+          this.started = Date.now()
+          navigator.vibrate?.(30)
+          this.timer = setTimeout(() => this.stop(), MAX_VOICE * 1000)
+        } catch { this.active = false; updateTalkbar(); toast('MacTalk can’t use the microphone. Allow it in your browser settings.') }
+      })()
+    },
+    async stop() {
+      if (!this.active) return
+      this.active = false
+      clearTimeout(this.timer)
+      await this.starting
+      const rec = this.rec, thread = this.thread
+      this.rec = null
+      updateTalkbar()
+      if (!rec) return
+      const duration = Math.min((Date.now() - this.started) / 1000, MAX_VOICE)
+      await new Promise((res) => { rec.onstop = res; rec.stop() })
+      this.stream?.getTracks().forEach((t) => t.stop())
+      if (duration < 0.5) { toast('Keep holding while you talk, then let go to send.'); return }
+      const blob = new Blob(this.chunks, { type: rec.mimeType || 'audio/mp4' })
+      if (blob.size > MAX_BLOB_BYTES) { toast('That voice message is too long to send.'); return }
+      try {
+        $('talkbar').textContent = 'Sending…'
+        await send(thread, 'voice', { duration: Math.round(duration * 10) / 10 }, { mime: baseMime(blob.type).startsWith('audio/webm') ? 'audio/webm' : 'audio/mp4', data: await toBase64(blob) })
+        navigator.vibrate?.([20, 40, 20])
+      } catch { toast(sendError(thread)) }
+      updateTalkbar()
+    },
+    toggle(thread) { this.active ? this.stop() : this.start(thread) },
+  }
+  const talkTarget = () => current || store.get('talk.' + me, null)
+  function updateTalkbar() {
+    const on = recorder.active
+    $('ptt').classList.toggle('on', on)
+    $('talkbar').classList.toggle('on', on)
+    const key = store.get('pttKey', null)
+    $('talkbar').textContent = on ? `● Talking to ${titleOf(recorder.thread)} · let go to send` : key ? `Hold the mic or ${keyName(key)} to talk` : 'Hold the mic to talk'
+  }
+  const ptt = $('ptt')
+  ptt.addEventListener('pointerdown', (e) => { e.preventDefault(); ptt.setPointerCapture(e.pointerId); recorder.start(current) })
+  for (const ev of ['pointerup', 'pointercancel']) ptt.addEventListener(ev, () => recorder.stop())
+  ptt.addEventListener('contextmenu', (e) => e.preventDefault())
+
+  // Hardware talk buttons: Bluetooth PTT buttons and remotes show up as keyboards; headsets as media keys.
+  const keyName = (code) => code.replace(/^Key/, '').replace(/^Digit/, '').replace('AudioVolume', 'Volume ').replace('MediaPlayPause', 'Play/Pause')
+  let learning = false
+  function renderTalkSettings() {
+    const key = store.get('pttKey', null), mode = store.get('pttMode', 'hold')
+    $('pttKeyLabel').textContent = learning ? 'Press your button…' : key ? keyName(key) : 'None'
+    $('modeHold').setAttribute('aria-pressed', mode === 'hold'); $('modeToggle').setAttribute('aria-pressed', mode === 'toggle')
+    $('mediaKeys').checked = store.get('mediaKeys', false)
+    $('autoplay').checked = store.get('autoplay', true)
+    $('notify').checked = store.get('notify', false) && window.Notification?.permission === 'granted'
+  }
+  $('learnKey').onclick = () => { learning = true; renderTalkSettings() }
+  $('clearKey').onclick = () => { learning = false; store.set('pttKey', null); renderTalkSettings(); updateTalkbar() }
+  $('modeHold').onclick = () => { store.set('pttMode', 'hold'); renderTalkSettings() }
+  $('modeToggle').onclick = () => { store.set('pttMode', 'toggle'); renderTalkSettings() }
+  $('autoplay').onchange = () => store.set('autoplay', $('autoplay').checked)
+  $('notify').onchange = async () => {
+    if ($('notify').checked && window.Notification && Notification.permission !== 'granted') await Notification.requestPermission()
+    store.set('notify', $('notify').checked && window.Notification?.permission === 'granted'); renderTalkSettings()
+  }
+  const editing = (e) => ['INPUT', 'TEXTAREA'].includes(e.target.tagName) && e.target.type !== 'checkbox'
+  addEventListener('keydown', (e) => {
+    if (learning) {
+      if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return
+      e.preventDefault(); learning = false; store.set('pttKey', e.code || e.key); renderTalkSettings(); updateTalkbar(); toast(`Talk button set to ${keyName(e.code || e.key)}.`)
+      return
+    }
+    const key = store.get('pttKey', null)
+    if (!key || (e.code || e.key) !== key || editing(e) || !me) return
+    e.preventDefault()
+    if (e.repeat) return
+    store.get('pttMode', 'hold') === 'hold' ? recorder.start(talkTarget()) : recorder.toggle(talkTarget())
+  })
+  addEventListener('keyup', (e) => {
+    const key = store.get('pttKey', null)
+    if (!key || (e.code || e.key) !== key || editing(e)) return
+    e.preventDefault()
+    if (store.get('pttMode', 'hold') === 'hold') recorder.stop()
+  })
+  // Media Session: the browser only routes headset buttons to a page that is playing audio, so a silent loop keeps it eligible.
+  function silentWav() {
+    const rate = 8000, n = rate, buf = new ArrayBuffer(44 + n), v = new DataView(buf)
+    const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)))
+    w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true)
+    v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true)
+    new Uint8Array(buf, 44).fill(128)
+    return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))
+  }
+  function applyMediaKeys() {
+    const on = store.get('mediaKeys', false) && !!me
+    const ms = navigator.mediaSession
+    const a = $('keepAlive')
+    if (!ms) return
+    const handler = on ? () => recorder.toggle(talkTarget()) : null
+    for (const action of ['play', 'pause', 'nexttrack', 'previoustrack']) { try { ms.setActionHandler(action, handler) } catch {} }
+    if (on) {
+      if (!a.src) a.src = silentWav()
+      a.volume = 0.01
+      a.play().catch(() => {})
+      ms.metadata = new MediaMetadata({ title: 'MacTalk', artist: 'Press to talk', artwork: [{ src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }] })
+      ms.playbackState = 'paused'
+    } else { a.pause() }
+  }
+  $('mediaKeys').onchange = () => { store.set('mediaKeys', $('mediaKeys').checked); applyMediaKeys() }
+  document.addEventListener('pointerdown', () => { if (store.get('mediaKeys', false) && $('keepAlive').paused) applyMediaKeys() }, { once: false, passive: true })
+
+  // ---------- Short video ----------
+  const video = { stream: null, rec: null, chunks: [], blob: null, facing: 'user', timer: null, started: 0, tick: null }
+  $('videoBtn').onclick = () => { if (!window.MediaRecorder) { toast('This browser can’t record video.'); return } $('videoSheet').hidden = false; openCamera() }
+  async function openCamera() {
+    closeCamera()
+    video.blob = null
+    $('vSend').hidden = true; $('vRecord').hidden = false; $('vRecord').textContent = 'Record'; $('vFlip').hidden = false
+    $('vStatus').textContent = `Up to ${MAX_VIDEO} seconds.`
+    const p = $('vPreview'); p.muted = true; p.controls = false; p.srcObject = null; p.removeAttribute('src')
+    try {
+      video.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: video.facing, width: { ideal: 480 }, height: { ideal: 360 }, frameRate: { ideal: 24, max: 24 } }, audio: true })
+      p.srcObject = video.stream
+    } catch { $('vStatus').textContent = 'MacTalk can’t use the camera. Allow it in your browser settings.' }
+  }
+  function closeCamera() { clearTimeout(video.timer); clearInterval(video.tick); video.stream?.getTracks().forEach((t) => t.stop()); video.stream = null }
+  $('vFlip').onclick = () => { video.facing = video.facing === 'user' ? 'environment' : 'user'; openCamera() }
+  $('vCancel').onclick = () => { if (video.rec?.state === 'recording') video.rec.stop(); closeCamera(); $('videoSheet').hidden = true }
+  $('vRecord').onclick = () => {
+    if (video.rec?.state === 'recording') { video.rec.stop(); return }
+    if (video.blob) { openCamera(); return }
+    if (!video.stream) return
+    const type = pickType(['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'])
+    video.chunks = []
+    video.rec = new MediaRecorder(video.stream, { ...(type && { mimeType: type }), videoBitsPerSecond: 220000, audioBitsPerSecond: 32000 })
+    video.rec.ondataavailable = (e) => { if (e.data.size) video.chunks.push(e.data) }
+    video.rec.onstop = () => {
+      clearTimeout(video.timer); clearInterval(video.tick)
+      video.duration = Math.min((Date.now() - video.started) / 1000, MAX_VIDEO)
+      video.blob = new Blob(video.chunks, { type: video.rec.mimeType || type || 'video/webm' })
+      closeCamera()
+      const p = $('vPreview'); p.srcObject = null; p.src = URL.createObjectURL(video.blob); p.muted = false; p.controls = true
+      const ok = video.blob.size <= MAX_BLOB_BYTES
+      $('vStatus').textContent = ok ? `${fmt(video.duration)} · ${Math.round(video.blob.size / 1024)} KB` : 'That clip came out too large to send. Try a shorter one.'
+      $('vSend').hidden = !ok; $('vRecord').textContent = 'Retake'; $('vFlip').hidden = true
+    }
+    video.rec.start(1000)
+    video.started = Date.now()
+    $('vRecord').textContent = 'Stop'; $('vFlip').hidden = true
+    video.tick = setInterval(() => { $('vStatus').textContent = `● Recording ${fmt((Date.now() - video.started) / 1000)} / ${fmt(MAX_VIDEO)}` }, 250)
+    video.timer = setTimeout(() => video.rec?.state === 'recording' && video.rec.stop(), MAX_VIDEO * 1000)
+  }
+  $('vSend').onclick = async () => {
+    const thread = current, blob = video.blob
+    if (!blob || !thread) return
+    $('vSend').disabled = true; $('vStatus').textContent = 'Sending…'
+    try {
+      await send(thread, 'video', { duration: Math.round(video.duration * 10) / 10 }, { mime: baseMime(blob.type).startsWith('video/mp4') ? 'video/mp4' : 'video/webm', data: await toBase64(blob) })
+      $('videoSheet').hidden = true
+    } catch { $('vStatus').textContent = sendError(thread) }
+    $('vSend').disabled = false
+  }
+
+  // ---------- Channels ----------
+  async function loadDirectory() {
+    $('dirNote').hidden = false; $('dirNote').textContent = 'Loading…'
+    try {
+      const node = (await get(query(R('directory'), orderByKey(), limitToLast(200)))).val() || {}
+      directory = Object.entries(node).map(([id, v]) => ({ id, ...v }))
+        .sort((a, b) => (b.count || 0) - (a.count || 0) || a.name.localeCompare(b.name))
+      renderDirectory()
+    } catch { $('dirNote').textContent = 'Couldn’t load public channels. Their rules may not be published yet.' }
+  }
+  function renderDirectory() {
+    const q = $('dirSearch').value.trim().toLowerCase()
+    const norm = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    const list = directory.filter((c) => !q || norm(`${c.name} ${c.topic || ''} ${c.ownerName || ''}`).includes(norm(q)))
+    $('dirNote').hidden = list.length > 0
+    $('dirNote').textContent = directory.length ? 'No channels match.' : 'No public channels yet. Tap New to start one.'
+    $('dirList').replaceChildren(...list.map((c) => {
+      const member = !!userNode.channels?.[c.id]
+      const btn = el('button', { className: 'btn' + (member ? '' : ' primary'), type: 'button', textContent: member ? 'Open' : 'Join' })
+      btn.disabled = !member && (c.count || 0) >= MAX_PUBLIC
+      btn.onclick = async (e) => {
+        e.stopPropagation()
+        if (member) { openThread(c.id); return }
+        btn.disabled = true; btn.textContent = 'Joining…'
+        try {
+          await update(ref(db, 'mactalk'), { [`channels/${c.id}/members/${me}`]: myName, [`u/${me}/channels/${c.id}`]: { name: c.name }, [`directory/${c.id}/count`]: Math.min(MAX_PUBLIC, (c.count || 0) + 1) })
+          const info = (await get(R('channels/' + c.id))).val(); if (info) channels[c.id] = info
+          openThread(c.id)
+        } catch { btn.disabled = false; btn.textContent = 'Join'; toast('You can’t join this channel. It may be private now, or the owner removed you.') }
+      }
+      return el('li', {}, el('div', { className: 'avatar', textContent: '#' }),
+        el('div', { className: 'grow' }, el('div', { className: 'name', textContent: c.name }),
+          el('div', { className: 'sub', textContent: [c.topic, `${c.count || 1} people`, c.ownerName && `by ${c.ownerName}`].filter(Boolean).join(' · ') })), btn)
+    }))
+  }
+  $('dirSearch').oninput = renderDirectory
+
+  let chPublic = false
+  function renderChannelSheet() {
+    $('chPrivate').setAttribute('aria-pressed', !chPublic); $('chPublic').setAttribute('aria-pressed', chPublic)
+    $('chTopic').hidden = !chPublic
+    $('chHelp').textContent = chPublic ? 'Listed under Public channels. Anyone signed in to MacTalk can join and talk. You can add friends now too.' : 'Only you can add people, and only your friends.'
+  }
+  $('newChannel').onclick = () => {
+    chPublic = false; $('chName').value = ''; $('chTopic').value = ''; $('chError').textContent = ''
+    const friends = Object.keys(userNode.friends || {}).filter((u) => !(userNode.blocks || {})[u])
+    $('chFriends').replaceChildren(...friends.map((uid) => el('label', { className: 'check' }, el('input', { type: 'checkbox', value: uid }), el('span', { className: 'grow', textContent: names[uid] || 'Friend' }))))
+    renderChannelSheet(); $('channelSheet').hidden = false; $('chName').focus()
+  }
+  $('chPrivate').onclick = () => { chPublic = false; renderChannelSheet() }
+  $('chPublic').onclick = () => { chPublic = true; renderChannelSheet() }
+  $('chCancel').onclick = () => { $('channelSheet').hidden = true }
+  $('chCreate').onclick = async () => {
+    const name = $('chName').value.trim().slice(0, 40)
+    const picked = [...$('chFriends').querySelectorAll('input:checked')].map((i) => i.value)
+    if (!name) { $('chError').textContent = 'Give the channel a name.'; return }
+    if (!chPublic && !picked.length) { $('chError').textContent = 'Add at least one friend, or make it public.'; return }
+    if (picked.length >= (chPublic ? MAX_PUBLIC : MAX_PRIVATE)) { $('chError').textContent = 'Too many people for one channel.'; return }
+    const id = newChannelID(), topic = $('chTopic').value.trim().slice(0, 120)
+    const members = { [me]: myName }
+    for (const uid of picked) members[uid] = (names[uid] || 'Friend').slice(0, 40)
+    const node = { name, owner: me, createdAt: serverTimestamp(), members, ...(chPublic && { public: true }), ...(chPublic && topic && { topic }) }
+    const values = { [`channels/${id}`]: node }
+    for (const uid of Object.keys(members)) values[`u/${uid}/channels/${id}`] = { name }
+    if (chPublic) values[`directory/${id}`] = { name, owner: me, ownerName: myName, count: Object.keys(members).length, createdAt: serverTimestamp(), ...(topic && { topic }) }
+    $('chCreate').disabled = true
+    try { await update(ref(db, 'mactalk'), values); channels[id] = { ...node, createdAt: Date.now() }; $('channelSheet').hidden = true; openThread(id) }
+    catch { $('chError').textContent = 'Couldn’t create the channel. Its rules may not be published yet.' }
+    $('chCreate').disabled = false
+  }
+  async function leaveChannel(id, owner) {
+    const c = channels[id]
+    if (!c) return
+    if (!confirm(owner ? `Delete ${c.name} for everyone?` : `Leave ${c.name}?`)) return
+    const values = {}
+    if (owner) {
+      Object.assign(values, { [`channels/${id}`]: null, [`msgs/${id}`]: null, [`blobs/${id}`]: null })
+      if (c.public) values[`directory/${id}`] = null
+      for (const uid of Object.keys(c.members || {})) values[`u/${uid}/channels/${id}`] = null
+    } else {
+      Object.assign(values, { [`channels/${id}/members/${me}`]: null, [`u/${me}/channels/${id}`]: null })
+      if (c.public) values[`directory/${id}/count`] = Math.max(1, Object.keys(c.members || {}).length - 1)
+    }
+    try { await update(ref(db, 'mactalk'), values); delete channels[id]; selectTab('chats') } catch { toast('Couldn’t do that. Try again.') }
+  }
+
+  // ---------- SOS ----------
+  function renderSOSContacts() {
+    if (!me) return
+    const chosen = new Set(store.get('sos.' + me, []))
+    const friends = Object.keys(userNode.friends || {}).filter((u) => !(userNode.blocks || {})[u]).sort((a, b) => (names[a] || '').localeCompare(names[b] || ''))
+    $('sosContacts').replaceChildren(...(friends.length ? friends.map((uid) => {
+      const box = el('input', { type: 'checkbox', checked: chosen.has(uid) })
+      box.onchange = () => {
+        const set = new Set(store.get('sos.' + me, []))
+        if (box.checked) { if (set.size >= MAX_SOS) { box.checked = false; toast(`Up to ${MAX_SOS} people.`); return } set.add(uid) } else set.delete(uid)
+        store.set('sos.' + me, [...set])
+      }
+      return el('label', { className: 'check' }, box, el('span', { className: 'grow', textContent: names[uid] || 'Friend' }))
+    }) : [el('p', { className: 'note', textContent: 'Add friends in the Mac app first. An SOS goes to friends you choose here.' })]))
+    $('sosNote').value = store.get('sosNote', '')
+  }
+  $('sosNote').oninput = () => store.set('sosNote', $('sosNote').value)
+  let sosHold = null
+  const sosBtn = $('sosButton')
+  sosBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault()
+    const start = Date.now()
+    sosHold = setInterval(() => {
+      const p = Math.min(100, (Date.now() - start) / 20)
+      $('sosRing').style.setProperty('--p', p + '%')
+      if (p >= 100) { clearInterval(sosHold); sosHold = null; $('sosRing').style.setProperty('--p', '0%'); navigator.vibrate?.(200); sendSOS() }
+    }, 50)
+  })
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) sosBtn.addEventListener(ev, () => { if (sosHold) { clearInterval(sosHold); sosHold = null; $('sosRing').style.setProperty('--p', '0%') } })
+  async function sendSOS() {
+    const friends = new Set(Object.keys(userNode.friends || {}))
+    const to = store.get('sos.' + me, []).filter((u) => friends.has(u) && !(userNode.blocks || {})[u]).slice(0, MAX_SOS)
+    if (!to.length) { $('sosStatus').textContent = 'Choose who gets your SOS first, below.'; return }
+    const note = ($('sosNote').value.trim() || DEFAULT_SOS).slice(0, 500)
+    if (!confirm(`Send SOS with your exact location to ${to.map((u) => names[u] || 'Friend').join(', ')}?`)) return
+    $('sosStatus').textContent = 'Finding your location…'
+    try {
+      const pos = await locate(true)
+      let sent = 0
+      for (const uid of to) {
+        try { await send(directThread(me, uid), 'sos', { text: note, lat: pos.coords.latitude, lon: pos.coords.longitude }); sent++ } catch {}
+      }
+      $('sosStatus').textContent = sent ? `SOS sent to ${sent} ${sent === 1 ? 'person' : 'people'} at ${new Date().toLocaleTimeString([], { timeStyle: 'short' })}.` : 'Couldn’t send your SOS. Check your connection and try again.'
+    } catch (e) { $('sosStatus').textContent = e.message }
+  }
+
+  renderTalkSettings()
+  applyMediaKeys()
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {})
+</script>
+</body>
+</html>

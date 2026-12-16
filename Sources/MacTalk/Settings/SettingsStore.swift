@@ -82,6 +82,10 @@ final class SettingsStore {
         autoPlayVoice = defaults.bool(forKey: K.autoPlayVoice)
         autoTranscribe = defaults.bool(forKey: K.autoTranscribe)
         messageNotifications = defaults.bool(forKey: K.messageNotifications)
+        mediaTalkKeys = MediaTalkKey.decode(defaults.string(forKey: K.mediaTalkKeys) ?? MediaTalkKey.playPause.rawValue)
+        talkButton = defaults.data(forKey: K.talkButton).flatMap { try? JSONDecoder().decode(HIDTalkBinding.self, from: $0) }
+        talkButtonMode = TalkButtonMode(rawValue: defaults.string(forKey: K.talkButtonMode) ?? "") ?? .hold
+        sosNote = defaults.string(forKey: K.sosNote) ?? ""
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
@@ -94,6 +98,9 @@ final class SettingsStore {
         static let speedDialEnabled = "speedDialEnabled", speedDialModifier = "speedDialModifier"
         static let talkKeyEnabled = "talkKeyEnabled", headsetTalk = "headsetTalk", autoPlayVoice = "autoPlayVoice"
         static let autoTranscribe = "autoTranscribe", messageNotifications = "messageNotifications"
+        static let mediaTalkKeys = "mediaTalkKeys", talkButton = "talkButton", talkButtonMode = "talkButtonMode"
+        static let sosNote = "sosNote"
+        static func sosContacts(_ user: UserID) -> String { "sosContacts.\(user)" }
         static func speedDialOrder(_ user: UserID) -> String { "speedDialOrder.\(user)" }
     }
 
@@ -120,6 +127,19 @@ final class SettingsStore {
     var talkKeyEnabled: Bool { didSet { defaults.set(talkKeyEnabled, forKey: K.talkKeyEnabled) } }
     /// Headset / keyboard play-pause starts and sends a voice message (takes the key from music apps).
     var headsetTalk: Bool { didSet { defaults.set(headsetTalk, forKey: K.headsetTalk) } }
+    /// Which media keys talk while `headsetTalk` is on (play/pause by default; Bluetooth remotes often send next/previous).
+    var mediaTalkKeys: Set<MediaTalkKey> { didSet { defaults.set(MediaTalkKey.encode(mediaTalkKeys), forKey: K.mediaTalkKeys) } }
+    /// A learned Bluetooth/USB push-to-talk button (any HID key), or nil.
+    var talkButton: HIDTalkBinding? {
+        didSet { defaults.set(talkButton.flatMap { try? JSONEncoder().encode($0) }, forKey: K.talkButton) }
+    }
+    var talkButtonMode: TalkButtonMode { didSet { defaults.set(talkButtonMode.rawValue, forKey: K.talkButtonMode) } }
+    /// Extra words sent with an SOS (empty = the default note).
+    var sosNote: String { didSet { defaults.set(sosNote, forKey: K.sosNote) } }
+
+    /// The friends an SOS goes to, per account.
+    func sosContacts(for user: UserID) -> [UserID] { defaults.stringArray(forKey: K.sosContacts(user)) ?? [] }
+    func setSOSContacts(_ ids: [UserID], for user: UserID) { defaults.set(ids, forKey: K.sosContacts(user)) }
     /// Play incoming voice messages straight away when you're online and not in a call.
     var autoPlayVoice: Bool { didSet { defaults.set(autoPlayVoice, forKey: K.autoPlayVoice) } }
     /// Turn incoming voice messages into text on this Mac.

@@ -154,29 +154,34 @@ final class TalkController {
     private func changed() { onChange?() }
 }
 
-/// Headset and keyboard play/pause as a talk button. Opt-in, because while it's on MacTalk
-/// takes the play/pause key from music apps.
+/// Headset, Bluetooth-remote and keyboard media keys as a talk button. Opt-in, because while it's on
+/// MacTalk takes those keys from music apps. Which keys talk is chosen in Settings (play/pause by default;
+/// many Bluetooth PTT buttons and selfie remotes send next/previous track instead).
 @MainActor
 final class MediaKeyTalk {
     var onToggle: (() -> Void)?
-    private var targets: [Any] = []
+    private var targets: [(MPRemoteCommand, Any)] = []
 
     var isEnabled: Bool { !targets.isEmpty }
 
-    func setEnabled(_ enabled: Bool) {
-        enabled ? enable() : disable()
+    func setEnabled(_ enabled: Bool, keys: Set<MediaTalkKey> = [.playPause]) {
+        disable()
+        if enabled, !keys.isEmpty { enable(keys) }
     }
 
-    private func enable() {
-        guard targets.isEmpty else { return }
+    private func enable(_ keys: Set<MediaTalkKey>) {
         let center = MPRemoteCommandCenter.shared()
         let handler: @Sendable (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus = { [weak self] _ in
             Task { @MainActor in self?.onToggle?() }
             return .success
         }
-        for command in [center.togglePlayPauseCommand, center.playCommand, center.pauseCommand] {
+        var commands: [MPRemoteCommand] = []
+        if keys.contains(.playPause) { commands += [center.togglePlayPauseCommand, center.playCommand, center.pauseCommand] }
+        if keys.contains(.nextTrack) { commands.append(center.nextTrackCommand) }
+        if keys.contains(.previousTrack) { commands.append(center.previousTrackCommand) }
+        for command in commands {
             command.isEnabled = true
-            targets.append(command.addTarget(handler: handler))
+            targets.append((command, command.addTarget(handler: handler)))
         }
         let info = MPNowPlayingInfoCenter.default()
         info.nowPlayingInfo = [MPMediaItemPropertyTitle: "MacTalk", MPMediaItemPropertyArtist: "Press to talk"]
@@ -184,12 +189,8 @@ final class MediaKeyTalk {
     }
 
     private func disable() {
-        let center = MPRemoteCommandCenter.shared()
-        for target in targets {
-            center.togglePlayPauseCommand.removeTarget(target)
-            center.playCommand.removeTarget(target)
-            center.pauseCommand.removeTarget(target)
-        }
+        guard !targets.isEmpty else { return }
+        for (command, target) in targets { command.removeTarget(target) }
         targets.removeAll()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped

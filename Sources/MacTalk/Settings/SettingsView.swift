@@ -5,7 +5,7 @@ import UserNotifications
 struct SettingsView: View {
     enum Tab: String, CaseIterable, Identifiable {
         case general = "General", notifications = "Notifications", audio = "Audio"
-        case shortcuts = "Speed Dial", talk = "Hold to Talk", privacy = "Privacy", appearance = "Appearance"
+        case shortcuts = "Speed Dial", talk = "Hold to Talk", sos = "SOS", privacy = "Privacy", appearance = "Appearance"
         var id: String { rawValue }
         var icon: String {
             switch self {
@@ -14,6 +14,7 @@ struct SettingsView: View {
             case .audio: "waveform"
             case .shortcuts: "keyboard"
             case .talk: "mic"
+            case .sos: "exclamationmark.triangle"
             case .privacy: "hand.raised"
             case .appearance: "paintbrush"
             }
@@ -36,6 +37,7 @@ struct SettingsView: View {
                 case .audio: AudioSettings()
                 case .shortcuts: SpeedDialSettings()
                 case .talk: TalkSettings()
+                case .sos: SOSSettings()
                 case .privacy: PrivacySettings()
                 case .appearance: AppearanceSettings()
                 }
@@ -250,6 +252,106 @@ private struct SpeedDialSettings: View {
     }
 }
 
+/// Learn a Bluetooth/USB push-to-talk button (or pedal, clicker, spare key) by pressing it.
+private struct TalkButtonSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var learning = false
+    @State private var access = HardwareTalkButtons.access
+
+    var body: some View {
+        @Bindable var settings = model.settings
+        Section {
+            LabeledContent("Talk button") {
+                HStack {
+                    Text(learning ? "Press your button now…" : settings.talkButton?.label ?? "None")
+                        .foregroundStyle(learning ? Color.accentColor : .secondary)
+                    if learning {
+                        Button("Cancel") { learning = false; model.hardwareButtons.stopLearning() }
+                    } else {
+                        Button(settings.talkButton == nil ? "Learn Button…" : "Change…") { learn() }
+                        if settings.talkButton != nil {
+                            Button("Remove") { settings.talkButton = nil; model.applyTalkButton() }
+                        }
+                    }
+                }
+            }
+            if settings.talkButton != nil {
+                Picker("When pressed", selection: $settings.talkButtonMode) {
+                    ForEach(TalkButtonMode.allCases) { Text($0.label).tag($0) }
+                }
+                .onChange(of: settings.talkButtonMode) { _, _ in model.applyTalkButton() }
+            }
+            if access == .denied {
+                Banner(kind: .warning, text: "MacTalk needs Input Monitoring to hear your talk button.", actionTitle: "Open Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+        } header: {
+            Text("Bluetooth or USB talk button")
+        } footer: {
+            Text("Pair your push-to-talk button, foot pedal or clicker with this Mac, click Learn Button and press it. Hold to talk sends when you let go; buttons that only click can use press-to-start instead. Only that one button on that one device is used; MacTalk ignores every other key. The button's normal action (for example volume) still happens too.")
+        }
+        .onAppear { access = HardwareTalkButtons.access }
+    }
+
+    private func learn() {
+        HardwareTalkButtons.requestAccess()
+        access = HardwareTalkButtons.access
+        guard access != .denied else { return }
+        learning = true
+        model.hardwareButtons.onLearned = { binding in
+            learning = false
+            model.settings.talkButton = binding
+            model.hardwareButtons.stopLearning()
+            model.applyTalkButton()
+        }
+        model.hardwareButtons.startLearning()
+    }
+}
+
+/// Who gets your SOS, and what it says.
+private struct SOSSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var chosen: Set<UserID> = []
+
+    var body: some View {
+        @Bindable var settings = model.settings
+        Form {
+            Section {
+                if model.orderedFriends.isEmpty {
+                    Text("Add friends first. An SOS goes to friends you choose here.").foregroundStyle(.secondary)
+                }
+                ForEach(model.orderedFriends) { friend in
+                    Toggle(isOn: Binding(get: { chosen.contains(friend.id) }, set: { on in
+                        if on { chosen.insert(friend.id) } else { chosen.remove(friend.id) }
+                        model.sosContacts = model.orderedFriends.map(\.id).filter { chosen.contains($0) }
+                    })) {
+                        HStack(spacing: 8) {
+                            AvatarView(name: friend.name, avatarURL: friend.avatarURL, size: 22)
+                            Text(friend.name)
+                        }
+                    }
+                    .disabled(!chosen.contains(friend.id) && chosen.count >= SOS.maxContacts)
+                }
+            } header: {
+                Text("Send my SOS to")
+            } footer: {
+                Text("Up to \(SOS.maxContacts) friends. They get a message with your exact location that shows even when they're on Do Not Disturb in MacTalk.")
+            }
+            Section("Message") {
+                TextField("Note", text: $settings.sosNote, prompt: Text(SOS.defaultNote), axis: .vertical).lineLimit(2...4)
+            }
+            Section {
+                Text("Send an SOS from the MacTalk menu: click your status, then Send SOS…. MacTalk isn't an emergency service and doesn't contact the police, ambulance or fire services. In an emergency, call your local emergency number.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .onAppear { chosen = Set(model.sosContacts) }
+    }
+}
+
 private struct TalkSettings: View {
     @Environment(AppModel.self) private var model
     @State private var speech = Transcriber.availability
@@ -270,11 +372,21 @@ private struct TalkSettings: View {
                 Text("Hold the key anywhere, talk, then let go to send a voice message to the friend or channel you opened last. In a call, holding it unmutes you until you let go.")
             }
             Section {
-                Toggle("Headset play/pause button talks", isOn: $settings.headsetTalk)
+                Toggle("Headset and media keys talk", isOn: $settings.headsetTalk)
                     .onChange(of: settings.headsetTalk) { _, _ in model.applyHeadsetTalk() }
+                if settings.headsetTalk {
+                    ForEach(MediaTalkKey.allCases) { key in
+                        Toggle(key.label, isOn: Binding(get: { settings.mediaTalkKeys.contains(key) }, set: { on in
+                            if on { settings.mediaTalkKeys.insert(key) } else { settings.mediaTalkKeys.remove(key) }
+                            model.applyHeadsetTalk()
+                        }))
+                        .padding(.leading, 16)
+                    }
+                }
             } footer: {
-                Text("Press once to start talking and again to send. It also answers a ringing call and mutes or unmutes during a call. While this is on, music apps don't get the play/pause key.")
+                Text("Works with headset buttons, Bluetooth remotes and your keyboard's media keys. Press once to start talking and again to send. It also answers a ringing call and mutes or unmutes during a call. While this is on, music apps don't get these keys.")
             }
+            TalkButtonSection()
             Section("Incoming voice messages") {
                 Toggle("Play as they arrive", isOn: $settings.autoPlayVoice)
                 Text("Only while you're Online and not in a call.").font(.caption).foregroundStyle(.secondary)

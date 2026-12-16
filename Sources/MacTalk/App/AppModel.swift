@@ -23,6 +23,7 @@ final class AppModel {
     private let presence: PresenceService?
     private let hotkeys = SpeedDialHotkeys()
     private let mediaKeys = MediaKeyTalk()
+    let hardwareButtons = HardwareTalkButtons()
 
     private(set) var speedDial = SpeedDial()
     private(set) var ringFrame = 0
@@ -98,6 +99,14 @@ final class AppModel {
         talk.onChange = { [weak self] in self?.talkChanged() }
         hotkeys.onTalk = { [weak talk] pressed in pressed ? talk?.press() : talk?.release() }
         mediaKeys.onToggle = { [weak talk] in talk?.toggle() }
+        hardwareButtons.onAction = { [weak talk] action in
+            switch action {
+            case .press: talk?.press()
+            case .release: talk?.release()
+            case .toggle: talk?.toggle()
+            case .ignored: break
+            }
+        }
     }
 
     /// Called once the menu bar item exists.
@@ -137,6 +146,7 @@ final class AppModel {
         presence.start()
         applyHotkeys()
         applyHeadsetTalk()
+        applyTalkButton()
         if notifications.authorization == .notDetermined { await notifications.requestAuthorization() }
     }
 
@@ -150,6 +160,7 @@ final class AppModel {
         messages?.reset()
         hotkeys.unregister()
         mediaKeys.setEnabled(false)
+        hardwareButtons.stop()
         windows.close(.messages)
     }
 
@@ -230,7 +241,58 @@ final class AppModel {
     var talkKeyLabel: String { "\(settings.speedDialModifier.symbol)0" }
 
     func applyHeadsetTalk() {
-        mediaKeys.setEnabled(settings.headsetTalk && sessionUser != nil)
+        mediaKeys.setEnabled(settings.headsetTalk && sessionUser != nil, keys: settings.mediaTalkKeys)
+    }
+
+    /// Starts or stops listening for the learned Bluetooth/USB talk button.
+    func applyTalkButton() {
+        hardwareButtons.configure(binding: sessionUser == nil ? nil : settings.talkButton, mode: settings.talkButtonMode)
+    }
+
+    // MARK: SOS
+
+    var sosContacts: [UserID] {
+        get { sessionUser.map { settings.sosContacts(for: $0) } ?? [] }
+        set { if let sessionUser { settings.setSOSContacts(newValue, for: sessionUser) } }
+    }
+
+    /// Asks first, then sends. An SOS should never go out by accident.
+    func confirmSOS() {
+        guard !sosContacts.isEmpty else {
+            windows.showSettings(model: self, tab: .sos)
+            return
+        }
+        let names = sosContacts.compactMap { friends?.friend(id: $0)?.name }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Send SOS?"
+        alert.informativeText = "Your exact location and \"\(SOS.note(settings.sosNote))\" go to \(names.joined(separator: ", ")). MacTalk doesn't contact emergency services."
+        alert.addButton(withTitle: "Send SOS")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task {
+            do {
+                let sent = try await sendSOS()
+                calls?.show(toast: "SOS sent to \(sent) \(sent == 1 ? "person" : "people").")
+            } catch {
+                calls?.show(toast: (error as? MacTalkError)?.errorDescription ?? Backend.map(error).errorDescription)
+            }
+            MenuBarPopover.open()
+        }
+    }
+
+    /// Sends an SOS with your current location to every chosen contact. Returns how many got it.
+    func sendSOS() async throws -> Int {
+        guard let messages, let friends else { throw MacTalkError.notAuthenticated }
+        let recipients = SOS.recipients(chosen: sosContacts, friends: Set(friends.friends.map(\.id)),
+                                        blocked: Set(friends.blocked.map(\.id)))
+        guard !recipients.isEmpty else {
+            throw MacTalkError.server("Choose who gets your SOS first, in Settings › SOS.")
+        }
+        let location = try await LocationFetcher(accuracy: .best).current()
+        return try await messages.sendSOS(note: SOS.note(settings.sosNote), latitude: location.coordinate.latitude,
+                                          longitude: location.coordinate.longitude, to: recipients)
     }
 
     /// ⌃N: call friend N. Pressing it again while talking to / ringing that friend hangs up;
@@ -278,6 +340,15 @@ final class AppModel {
 
     private func incoming(_ message: ChatMessage, in thread: ThreadID) {
         guard let messages else { return }
+        if message.kind == .sos {
+            // Always shown, even on Do Not Disturb or with message notifications off.
+            let sender = message.fromName?.nonEmpty ?? friends?.friend(id: message.from)?.name ?? "A friend"
+            notifications.showSOS(threadID: thread, messageID: message.id, from: sender, body: message.text ?? SOS.defaultNote)
+            NSSound(named: "Sosumi")?.play()
+            openMessages(thread)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
         let status = auth?.profile?.manualStatus
         if message.kind == .voice, settings.autoPlayVoice, status == .online, calls?.activeCallID == nil,
            !(talk?.isRecording ?? false) {

@@ -162,10 +162,12 @@ final class LocationFetcher: NSObject, CLLocationManagerDelegate {
     private var waiting: [CheckedContinuation<CLLocation, Error>] = []
     private var authWaiting: [CheckedContinuation<Void, Never>] = []
 
-    override init() {
+    enum Accuracy { case approximate, best }
+
+    init(accuracy: Accuracy = .approximate) {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        manager.desiredAccuracy = accuracy == .best ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters
     }
 
     func current() async throws -> CLLocation {

@@ -12,6 +12,8 @@ import Observation
 ///                                    on the recipient's own `u/{uid}` stream (works when they were offline)
 /// - `channels/{channelId}`         : `{name, owner, members: {uid: name}}`
 /// - `u/{uid}/channels/{channelId}` : `{name}`, the member's own list of channels
+/// - `directory/{channelId}`        : `{name, owner, ownerName, topic, count}` for public channels,
+///                                    readable by anyone signed in; anyone can join a public channel
 ///
 /// A direct thread is between mutual friends who haven't blocked each other. Channels are
 /// created by one person, who adds friends; members can talk to everyone in the channel.
@@ -26,6 +28,9 @@ final class MessagesService {
     }
 
     private(set) var channels: [Channel] = []
+    /// Public channels anyone can join (loaded when the directory is opened).
+    private(set) var directory: [ChannelListing] = []
+    private(set) var directoryError: String?
     private(set) var unread: [ThreadID: UnreadEntry] = [:]
     private(set) var messages: [ThreadID: [ChatMessage]] = [:]
     private(set) var loading: Set<ThreadID> = []
@@ -203,6 +208,31 @@ final class MessagesService {
         try await send(kind: .location, to: thread, fields: ["lat": latitude, "lon": longitude], blob: nil)
     }
 
+    /// A short video: shrunk to 640x480, at most 15 s, so it fits one database blob.
+    func sendVideo(file: URL, to thread: ThreadID) async throws {
+        let clip = try await VideoEncoder.mp4(from: file)
+        defer { try? FileManager.default.removeItem(at: clip.url) }
+        let data = try Data(contentsOf: clip.url)
+        guard data.count <= MediaLimits.maxBlobBytes else { throw MacTalkError.server("That video is too large to send. Try a shorter clip.") }
+        try await send(kind: .video, to: thread, fields: ["duration": (clip.duration * 10).rounded() / 10], blob: ("video/mp4", data))
+    }
+
+    /// SOS: the same alert (note + location) in each recipient's direct thread. Returns how many were sent.
+    func sendSOS(note: String, latitude: Double, longitude: Double, to recipients: [UserID]) async throws -> Int {
+        guard let me else { throw MacTalkError.notAuthenticated }
+        var sent = 0
+        var lastError: Error?
+        for uid in recipients {
+            do {
+                try await send(kind: .sos, to: ChatThread.direct(me, uid),
+                               fields: ["text": note, "lat": latitude, "lon": longitude], blob: nil)
+                sent += 1
+            } catch { lastError = error }
+        }
+        if sent == 0, let lastError { throw lastError }
+        return sent
+    }
+
     private func send(kind: MessageKind, to thread: ThreadID, fields: [String: Any], blob: (mime: String, data: Data)?) async throws {
         guard let me else { throw MacTalkError.notAuthenticated }
         let recipients = try recipients(of: thread, me: me)
@@ -215,6 +245,7 @@ final class MessagesService {
         var local = ChatMessage(id: id, from: me, fromName: name, kind: kind, text: fields["text"] as? String,
                                 duration: fields["duration"] as? Double, lat: fields["lat"] as? Double, lon: fields["lon"] as? Double)
         local.at = Date()
+        if kind == .sos { local.text = fields["text"] as? String }
         var values: [String: Any] = ["msgs/\(thread)/\(id)": message]
         if let blob {
             values["blobs/\(thread)/\(id)"] = ["mime": blob.mime, "data": blob.data.base64EncodedString()]
@@ -258,9 +289,15 @@ final class MessagesService {
     /// Local copy of a voice message or photo, downloaded the first time it's needed.
     func mediaURL(for message: ChatMessage, in thread: ThreadID) async -> URL? {
         guard message.hasMedia else { return nil }
-        let ext = message.kind == .voice ? "m4a" : "jpg"
-        let url = mediaDir.appendingPathComponent(thread).appendingPathComponent("\(message.id).\(ext)")
-        if FileManager.default.fileExists(atPath: url.path) { return url }
+        let candidates: [String] = switch message.kind {
+        case .voice: ["m4a", "weba"]
+        case .video: ["mp4", "webm"]
+        default: ["jpg"]
+        }
+        for ext in candidates {
+            let url = mediaDir.appendingPathComponent(thread).appendingPathComponent("\(message.id).\(ext)")
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
         guard let node = try? await db.getJSON("blobs/\(thread)/\(message.id)") as? [String: Any],
               let base64 = node["data"] as? String, let data = Data(base64Encoded: base64) else { return nil }
         return cache(data, thread: thread, id: message.id, mime: node["mime"] as? String ?? "")
@@ -268,7 +305,7 @@ final class MessagesService {
 
     @discardableResult
     private func cache(_ data: Data, thread: ThreadID, id: MessageID, mime: String) -> URL? {
-        let ext = mime.hasPrefix("audio") ? "m4a" : "jpg"
+        let ext = ChatMessage.fileExtension(forMime: mime)
         let dir = mediaDir.appendingPathComponent(thread, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("\(id).\(ext)")
@@ -303,27 +340,80 @@ final class MessagesService {
 
     // MARK: Channels
 
-    func createChannel(name: String, with members: [Friend]) async throws -> ThreadID {
+    /// Private channels need at least one friend. Public channels can start with just you:
+    /// they're listed in the directory and anyone signed in to MacTalk can join.
+    func createChannel(name: String, with members: [Friend], isPublic: Bool = false, topic: String = "") async throws -> ThreadID {
         guard let me else { throw MacTalkError.notAuthenticated }
         guard let name = Channel.validName(name) else { throw MacTalkError.server("Give the channel a name (up to 40 characters).") }
-        guard !members.isEmpty else { throw MacTalkError.server("Add at least one friend.") }
-        guard members.count < Channel.maxMembers else { throw MacTalkError.server("A channel can have up to \(Channel.maxMembers) people.") }
+        guard isPublic || !members.isEmpty else { throw MacTalkError.server("Add at least one friend.") }
+        let limit = Channel.limit(isPublic: isPublic)
+        guard members.count < limit else { throw MacTalkError.server("A channel can have up to \(limit) people.") }
         let id = ChatThread.newChannelID()
-        var map: [String: String] = [me: String((myName?() ?? "Me").prefix(40))]
+        let myName = String((myName?() ?? "Me").prefix(40))
+        var map: [String: String] = [me: myName]
         for f in members { map[f.id] = String(f.name.prefix(40)) }
-        var values: [String: Any] = [
-            "channels/\(id)": ["name": name, "owner": me, "createdAt": RealtimeDatabase.serverTimestamp, "members": map],
-        ]
+        var node: [String: Any] = ["name": name, "owner": me, "createdAt": RealtimeDatabase.serverTimestamp, "members": map]
+        let topic = Channel.validTopic(topic)
+        if isPublic { node["public"] = true }
+        if let topic { node["topic"] = topic }
+        var values: [String: Any] = ["channels/\(id)": node]
         for uid in map.keys { values["u/\(uid)/channels/\(id)"] = ["name": name] }
+        if isPublic {
+            var listing: [String: Any] = ["name": name, "owner": me, "ownerName": myName, "count": map.count,
+                                          "createdAt": RealtimeDatabase.serverTimestamp]
+            if let topic { listing["topic"] = topic }
+            values["directory/\(id)"] = listing
+        }
         do { try await db.update(values) } catch { throw Backend.map(error) }
-        channels.append(Channel(id: id, name: name, owner: me, members: map, createdAt: Date()))
+        channels.append(Channel(id: id, name: name, owner: me, members: map, createdAt: Date(), isPublic: isPublic ? true : nil, topic: topic))
         channelNames[id] = name
         return id
     }
 
+    // MARK: Public channels
+
+    /// Loads the newest 200 public channels.
+    func loadDirectory() async {
+        directoryError = nil
+        do {
+            let node = try await db.getJSON("directory", query: RealtimeDatabase.orderByKey(limitToLast: 200)) as? [String: Any] ?? [:]
+            directory = ChannelListing.sorted(node.compactMap { key, value in
+                guard var listing: ChannelListing = JSONTree.decode(value) else { return nil }
+                listing.id = key
+                return listing
+            })
+        } catch {
+            directoryError = "Couldn't load public channels. " + (Backend.map(error).errorDescription ?? "")
+        }
+    }
+
+    func isMember(of id: ThreadID) -> Bool { channelNames[id] != nil || channel(id) != nil }
+
+    /// Adds you to a public channel. The rules only allow this while the channel is public and you aren't banned.
+    func join(_ listing: ChannelListing) async throws {
+        guard let me else { throw MacTalkError.notAuthenticated }
+        let name = String((myName?() ?? "Me").prefix(40))
+        var values: [String: Any] = [
+            "channels/\(listing.id)/members/\(me)": name,
+            "u/\(me)/channels/\(listing.id)": ["name": listing.name],
+        ]
+        if (listing.count ?? 0) >= Channel.maxPublicMembers { throw MacTalkError.server("This channel is full.") }
+        values["directory/\(listing.id)/count"] = (listing.count ?? 0) + 1
+        do { try await db.update(values) } catch {
+            if Backend.map(error) == .permissionDenied {
+                throw MacTalkError.server("You can't join this channel. It may have been made private, or the owner removed you.")
+            }
+            throw Backend.map(error)
+        }
+        channelNames[listing.id] = listing.name
+        await refreshChannels([listing.id])
+        selected = listing.id
+    }
+
     func add(_ newMembers: [Friend], to channel: Channel) async throws {
-        guard channel.members.count + newMembers.count <= Channel.maxMembers else {
-            throw MacTalkError.server("A channel can have up to \(Channel.maxMembers) people.")
+        let limit = Channel.limit(isPublic: channel.open)
+        guard channel.members.count + newMembers.count <= limit else {
+            throw MacTalkError.server("A channel can have up to \(limit) people.")
         }
         var values: [String: Any] = [:]
         for f in newMembers {
@@ -335,16 +425,21 @@ final class MessagesService {
     }
 
     /// The owner can remove people; anyone can remove themselves (leave).
+    /// In a public channel, someone the owner removes is also banned so they can't join again.
     func remove(_ member: UserID, from channel: Channel) async throws {
-        do {
-            try await db.update(["channels/\(channel.id)/members/\(member)": NSNull(), "u/\(member)/channels/\(channel.id)": NSNull()])
-        } catch { throw Backend.map(error) }
+        var values: [String: Any] = ["channels/\(channel.id)/members/\(member)": NSNull(), "u/\(member)/channels/\(channel.id)": NSNull()]
+        if channel.open {
+            values["directory/\(channel.id)/count"] = max(1, channel.members.count - 1)
+            if member != me { values["channels/\(channel.id)/banned/\(member)"] = true }
+        }
+        do { try await db.update(values) } catch { throw Backend.map(error) }
         if member == me { forget(channel.id) } else { await refreshChannels([channel.id]) }
     }
 
     /// Owner only: deletes the channel and its history for everyone.
     func deleteChannel(_ channel: Channel) async throws {
         var values: [String: Any] = ["channels/\(channel.id)": NSNull(), "msgs/\(channel.id)": NSNull(), "blobs/\(channel.id)": NSNull()]
+        if channel.open { values["directory/\(channel.id)"] = NSNull() }
         for uid in channel.members.keys { values["u/\(uid)/channels/\(channel.id)"] = NSNull() }
         do { try await db.update(values) } catch { throw Backend.map(error) }
         forget(channel.id)
@@ -367,7 +462,7 @@ final class MessagesService {
 
     func reset() {
         player.stop()
-        channels = []; unread = [:]; messages = [:]; channelNames = [:]
+        channels = []; unread = [:]; messages = [:]; channelNames = [:]; directory = []
         seenUnread = nil; selected = nil; cleanedThreads = []
     }
 

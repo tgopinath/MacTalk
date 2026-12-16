@@ -56,6 +56,10 @@ public enum MessageIDs {
 
 public enum MessageKind: String, Codable, Sendable, CaseIterable {
     case text, voice, photo, location
+    /// A short video clip (up to `MediaLimits.maxVideoSeconds`), stored like photos in `blobs/`.
+    case video
+    /// An emergency alert: your location plus a short note, sent to the contacts you chose.
+    case sos
 }
 
 /// `mactalk/msgs/{threadId}/{messageId}`. Audio and photo bytes live in `blobs/` with the same key,
@@ -87,15 +91,29 @@ public struct ChatMessage: Codable, Sendable, Equatable, Identifiable {
         case .voice: return "Voice message (\(CallDurationFormatter.string(duration ?? 0)))"
         case .photo: return "Photo"
         case .location: return "Shared a location"
+        case .video: return "Video (\(CallDurationFormatter.string(duration ?? 0)))"
+        case .sos: return "SOS: " + String((text?.nonEmpty ?? "I need help").prefix(70))
         }
     }
 
     public var mapsURL: URL? {
-        guard kind == .location, let lat, let lon else { return nil }
+        guard kind == .location || kind == .sos, let lat, let lon else { return nil }
         return MapsLink.url(latitude: lat, longitude: lon, label: fromName.map { "\($0)'s location" })
     }
 
-    public var hasMedia: Bool { kind == .voice || kind == .photo }
+    public var hasMedia: Bool { kind == .voice || kind == .photo || kind == .video }
+
+    /// File extension for the cached media, from the blob's MIME type.
+    public static func fileExtension(forMime mime: String) -> String {
+        switch mime {
+        case "audio/mp4": return "m4a"
+        case "audio/webm": return "weba"
+        case "image/jpeg": return "jpg"
+        case "video/mp4": return "mp4"
+        case "video/webm": return "webm"
+        default: return mime.hasPrefix("audio") ? "m4a" : mime.hasPrefix("video") ? "mp4" : "jpg"
+        }
+    }
 }
 
 /// `mactalk/u/{uid}/unread/{threadId}`: the newest message you haven't opened yet.
@@ -120,17 +138,85 @@ public struct Channel: Codable, Sendable, Equatable, Identifiable {
     public var owner: UserID
     public var members: [UserID: String]
     public var createdAt: Date?
+    /// Public channels are listed in `directory/` and anyone signed in can join them.
+    public var isPublic: Bool?
+    /// One line about the channel, shown in the directory (public channels).
+    public var topic: String?
 
-    enum CodingKeys: String, CodingKey { case name, owner, members, createdAt }
+    enum CodingKeys: String, CodingKey { case name, owner, members, createdAt, isPublic = "public", topic }
 
-    public init(id: ThreadID, name: String, owner: UserID, members: [UserID: String], createdAt: Date? = nil) {
+    public init(id: ThreadID, name: String, owner: UserID, members: [UserID: String], createdAt: Date? = nil,
+                isPublic: Bool? = nil, topic: String? = nil) {
         self.id = id; self.name = name; self.owner = owner; self.members = members; self.createdAt = createdAt
+        self.isPublic = isPublic; self.topic = topic
     }
 
+    public var open: Bool { isPublic == true }
+
+    /// Private channels: the owner adds friends. Public channels: anyone can join, up to `maxPublicMembers`.
     public static let maxMembers = 25
+    public static let maxPublicMembers = 100
+    public static func limit(isPublic: Bool) -> Int { isPublic ? maxPublicMembers : maxMembers }
+    public static func validTopic(_ topic: String) -> String? {
+        guard let t = topic.nonEmpty else { return nil }
+        return String(t.prefix(120))
+    }
     public static func validName(_ name: String) -> String? {
         guard let n = name.nonEmpty, n.count <= 40 else { return nil }
         return n
+    }
+}
+
+/// `mactalk/directory/{channelId}`: the public listing of a public channel, readable by anyone signed in.
+/// Only the channel's owner writes it; `count` is a hint the owner's and joiners' apps keep up to date.
+public struct ChannelListing: Codable, Sendable, Equatable, Identifiable {
+    public var id: ThreadID = ""
+    public var name: String
+    public var owner: UserID
+    public var ownerName: String?
+    public var topic: String?
+    public var count: Int?
+    public var createdAt: Date?
+
+    enum CodingKeys: String, CodingKey { case name, owner, ownerName, topic, count, createdAt }
+
+    public init(id: ThreadID, name: String, owner: UserID, ownerName: String? = nil, topic: String? = nil,
+                count: Int? = nil, createdAt: Date? = nil) {
+        self.id = id; self.name = name; self.owner = owner; self.ownerName = ownerName; self.topic = topic
+        self.count = count; self.createdAt = createdAt
+    }
+
+    /// Case- and accent-insensitive search over name and topic; an empty query matches everything.
+    public func matches(_ query: String) -> Bool {
+        guard let q = query.nonEmpty else { return true }
+        let hay = [name, topic ?? "", ownerName ?? ""].joined(separator: " ")
+        return hay.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+    }
+
+    /// Directory order: busiest first, then by name.
+    public static func sorted(_ list: [ChannelListing]) -> [ChannelListing] {
+        list.sorted {
+            let (a, b) = ($0.count ?? 0, $1.count ?? 0)
+            return a != b ? a > b : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+}
+
+/// SOS: one alert, with your location, to each contact you picked in Settings.
+public enum SOS {
+    public static let defaultNote = "I need help. This is my location."
+    public static let maxContacts = 10
+
+    /// The note sent with the alert, trimmed to the message text limit.
+    public static func note(_ custom: String?) -> String {
+        String((custom?.nonEmpty ?? defaultNote).prefix(500))
+    }
+
+    /// Which of the chosen contacts can actually receive it: still friends, and not blocked.
+    public static func recipients(chosen: [UserID], friends: Set<UserID>, blocked: Set<UserID>) -> [UserID] {
+        var seen = Set<UserID>()
+        return chosen.filter { friends.contains($0) && !blocked.contains($0) && seen.insert($0).inserted }
+            .prefix(maxContacts).map { $0 }
     }
 }
 
@@ -151,6 +237,9 @@ public enum MediaLimits {
     /// Raw bytes that still fit once base64-encoded (4 characters per 3 bytes).
     public static var maxBlobBytes: Int { maxBlobCharacters / 4 * 3 }
     public static let maxVoiceSeconds: TimeInterval = 60
+    /// Video clips are kept short so they fit in one database blob (about 512 KB).
+    public static let maxVideoSeconds: TimeInterval = 15
+    public static let videoMimes: Set<String> = ["video/mp4", "video/webm"]
     public static let maxTextLength = 2000
     public static let maxPhotoSide = 1280.0
     /// Messages older than this are removed by their sender's app.

@@ -96,6 +96,8 @@ private struct SignedInPopover: View {
                     }
                 }
                 Divider()
+                Button("Send SOS…") { model.confirmSOS() }
+                Divider()
                 Button("Edit Profile…") { model.windows.showSettings(model: model, tab: .privacy) }
                 Button("Sign Out") { Task { await model.signOut() } }
             } label: {
